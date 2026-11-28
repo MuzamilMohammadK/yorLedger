@@ -629,7 +629,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
   return (
     <div className="w-full space-y-5 box-border min-w-0">
       {formError && (
-        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex gap-2 items-center justify-between">
+        <div role="alert" data-testid="bill-error" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex gap-2 items-center justify-between">
           <div className="flex gap-2 items-center">
             <AlertTriangle className="w-5 h-5 shrink-0 text-rose-600" />
             <span>{formError}</span>

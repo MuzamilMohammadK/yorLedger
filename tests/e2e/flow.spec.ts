@@ -4,7 +4,7 @@
 import { test, expect, Page, Locator } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { calculateGstinChecksum } from '../../shared/dist/index.js';
-import { assertEmulatorsReady, clearEmulators, createAdmin, loginAsAdminAndOpenShops, openShopFromList } from './helpers.js';
+import { assertEmulatorsReady, attachDiagnostics, clearEmulators, createAdmin, loginAsAdminAndOpenShops, openShopFromList } from './helpers.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/gst-certificate.jpg', import.meta.url));
 const gstin = (first14: string) => first14 + calculateGstinChecksum(first14);
@@ -35,6 +35,7 @@ test('complete shop journey', async ({ browser }, info) => {
   const adminEmail = `admin-${tag}-${uniq}@shop.test`;
   const shopName = `Sri Lakshmi Silks ${tag} ${uniq}`;
   const owner = await (await browser.newContext({ ...info.project.use })).newPage();
+  const diag = attachDiagnostics(owner, `owner-${tag}`);
   await owner.route('**/billLinkManage*', route =>
     route.fulfill({
       status: 200,
@@ -42,9 +43,6 @@ test('complete shop journey', async ({ browser }, info) => {
       body: JSON.stringify({ id: 'e2e-link', token: 'e2e-demo-token-123456', status: 'ACTIVE', expires_at: null })
     })
   );
-  // Surface app errors in the CI log.
-  owner.on('console', m => { if (m.type() === 'error') console.log(`[browser ${tag}] ${m.text()}`); });
-  owner.on('pageerror', e => console.log(`[pageerror ${tag}] ${e.message}`));
 
   await test.step('1. register shop', async () => {
     await owner.goto('/#/register-shop');
@@ -146,7 +144,18 @@ test('complete shop journey', async ({ browser }, info) => {
     }
     await snap(owner, `bill-${view}-${opts.kind ?? 'sale'}`);
     await p.getByRole('button', { name: 'Save bill' }).click();
-    await expect(p.getByTestId('bill-saved')).toBeVisible();
+    const savedEl = p.getByTestId('bill-saved');
+    const errEl = p.getByTestId('bill-error').or(p.locator('[data-error-field] .text-rose-600')).first();
+    const outcome = await Promise.race([
+      savedEl.waitFor({ state: 'visible' }).then(() => 'saved' as const),
+      errEl.waitFor({ state: 'visible' }).then(() => 'error' as const)
+    ]);
+    if (outcome === 'error') {
+      const errText = await errEl.innerText().catch(() => '(unreadable)');
+      await snap(owner, `bill-error-${opts.kind ?? view}`);
+      throw new Error(`Save bill failed (${opts.kind ?? view}): ${errText}. Failed requests: ${JSON.stringify(diag.failedRequests)}`);
+    }
+    await expect(savedEl).toContainText(party);
     await snap(owner, `bill-saved-${opts.kind ?? view}`);
   };
 

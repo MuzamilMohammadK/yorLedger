@@ -87,6 +87,32 @@ export async function loginAsOwner(page: Page, email: string, password: string):
   await page.getByRole('button', { name: /Sign in|Log in/i }).click();
 }
 
+/** Forward browser console errors/warnings, pageerrors, failed requests, and non-2xx responses. */
+export function attachDiagnostics(page: Page, label: string): { failedRequests: string[] } {
+  const failedRequests: string[] = [];
+  page.on('console', m => {
+    if (m.type() === 'error' || m.type() === 'warning') {
+      console.log(`[console.${m.type()} ${label}] ${m.text()}`);
+    }
+  });
+  page.on('pageerror', e => {
+    console.log(`[pageerror ${label}] ${e.message}`);
+  });
+  page.on('requestfailed', req => {
+    const msg = `${req.method()} ${req.url()} -> ${req.failure()?.errorText ?? 'failed'}`;
+    failedRequests.push(msg);
+    console.log(`[requestfailed ${label}] ${msg}`);
+  });
+  page.on('response', res => {
+    if (res.status() >= 400) {
+      const msg = `${res.status()} ${res.request().method()} ${res.url()}`;
+      failedRequests.push(msg);
+      console.log(`[http ${label}] ${msg}`);
+    }
+  });
+  return { failedRequests };
+}
+
 /** Open the New Bill dialog from either phone or desktop navigation. */
 export async function openNewBillDialog(page: Page): Promise<void> {
   const newBillBtn = page.getByRole('button', { name: /New bill/i }).filter({ visible: true }).first();
