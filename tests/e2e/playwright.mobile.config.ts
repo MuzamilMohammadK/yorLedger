@@ -16,7 +16,7 @@ export default defineConfig({
     serviceWorkers: 'block',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    video: process.env.CI ? 'retain-on-failure' : 'off',
+    video: 'off',
     locale: 'en-IN',
     timezoneId: 'Asia/Kolkata',
   },
