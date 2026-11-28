@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test';
 test.describe('Mobile touch & layout audit', () => {
   test('New bill party picker tap works without blur race and inputs are >= 16px on mobile', async ({ page }) => {
     await page.goto('/test-party-picker.html');
+    await expect(page.getByTestId('harness-ready')).toBeVisible();
     await expect(page.getByRole('dialog')).toBeVisible();
 
     const combobox = page.getByRole('combobox', { name: /Who is this bill for/i });
@@ -32,6 +33,7 @@ test.describe('Mobile touch & layout audit', () => {
 
   test('Tapping View / Open PDF after saving a bill opens a new tab synchronously without popup block', async ({ page }) => {
     await page.goto('/test-party-picker.html');
+    await expect(page.getByTestId('harness-ready')).toBeVisible();
     await expect(page.getByRole('dialog')).toBeVisible();
 
     await page.getByRole('option', { name: /Bharati Emporium/i }).tap();

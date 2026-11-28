@@ -64,5 +64,9 @@ jobs:
           name: e2e-screens-and-report
           path: |
             test-results/
+            test-results-party/
+            test-results-mobile/
             playwright-report/
+            playwright-report-party/
+            playwright-report-mobile/
           retention-days: 14

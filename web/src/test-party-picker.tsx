@@ -135,7 +135,7 @@ const Harness: React.FC = () => {
         refreshSession: async () => { },
       }}>
         <I18nProvider>
-          <div className="p-4">
+          <div className="p-4" data-testid="harness-ready">
             <button type="button" onClick={() => setOpen(true)} data-testid="reopen-modal">Open New Bill</button>
             <NewTransactionModal
               isOpen={open}

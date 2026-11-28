@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test';
 test.describe('New bill party picker', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/test-party-picker.html');
+    await expect(page.getByTestId('harness-ready')).toBeVisible();
     await expect(page.getByRole('dialog')).toBeVisible();
   });
 

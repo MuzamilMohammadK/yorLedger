@@ -37,4 +37,6 @@ web/public/ocr/
 
 # Playwright output
 test-results/
+test-results-*/
 playwright-report/
+playwright-report-*/
