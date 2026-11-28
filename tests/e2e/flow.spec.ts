@@ -35,6 +35,13 @@ test('complete shop journey', async ({ browser }, info) => {
   const adminEmail = `admin-${tag}-${uniq}@shop.test`;
   const shopName = `Sri Lakshmi Silks ${tag} ${uniq}`;
   const owner = await (await browser.newContext({ ...info.project.use })).newPage();
+  await owner.route('**/billLinkManage*', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: 'e2e-link', token: 'e2e-demo-token-123456', status: 'ACTIVE', expires_at: null })
+    })
+  );
   // Surface app errors in the CI log.
   owner.on('console', m => { if (m.type() === 'error') console.log(`[browser ${tag}] ${m.text()}`); });
   owner.on('pageerror', e => console.log(`[pageerror ${tag}] ${e.message}`));
@@ -110,14 +117,14 @@ test('complete shop journey', async ({ browser }, info) => {
     await snap(owner, 'parties-calendar');
   });
 
-  const saveBill = async (view: 'Sales' | 'Purchases', party: string, item: string, qty: string, rate: string, opts: { kind?: string; billNo?: string } = {}) => {
+  const saveBill = async (view: 'Sales' | 'Purchases', party: string, item: string, qty: string, rate: string, opts: { kind?: 'sale' | 'purchase' | 'jobwork'; billNo?: string } = {}) => {
     await owner.goto('/#/ledger');
     await owner.getByRole('tab', { name: view }).click();
     const p = pane(owner);
     // A previous save leaves this pane on the "Bill saved" panel: start a new bill.
-    if (await p.getByText('Bill saved').isVisible()) await p.getByRole('button', { name: 'New bill', exact: true }).click();
-    if (opts.kind) await p.getByRole('button', { name: opts.kind, exact: true }).click();
-    if (opts.kind === 'Job work') {
+    if (await p.getByTestId('bill-saved').isVisible()) await p.getByTestId('new-bill').click();
+    if (opts.kind) await p.getByTestId(`bill-kind-${opts.kind}`).click();
+    if (opts.kind === 'jobwork') {
       const custInput = p.getByRole('combobox', { name: /Customer name/i });
       await custInput.fill(party);
     } else {
@@ -126,7 +133,7 @@ test('complete shop journey', async ({ browser }, info) => {
       await p.getByRole('option', { name: new RegExp(party) }).first().click();
     }
     if (opts.billNo) await p.getByLabel('Invoice No').fill(opts.billNo);
-    if (opts.kind === 'Job work') {
+    if (opts.kind === 'jobwork') {
       await p.getByText('-- Select Saree --').click();
       await p.getByRole('button', { name: 'Add one' }).click();
       await p.getByPlaceholder('Type saree name').fill(item);
@@ -139,14 +146,14 @@ test('complete shop journey', async ({ browser }, info) => {
     }
     await snap(owner, `bill-${view}-${opts.kind ?? 'sale'}`);
     await p.getByRole('button', { name: 'Save bill' }).click();
-    await expect(p.getByText('Bill saved')).toBeVisible();
+    await expect(p.getByTestId('bill-saved')).toBeVisible();
     await snap(owner, `bill-saved-${opts.kind ?? view}`);
   };
 
   await test.step('5-6. sale, purchase and job work bills from the ledger', async () => {
     await saveBill('Sales', 'Kanchi Retail', 'Kanchi pattu saree', '10', '12500');
-    await saveBill('Purchases', 'Dharmavaram Weavers Co', 'Silk yarn bundle', '20', '1500', { kind: 'Bought', billNo: '0077' });
-    await saveBill('Purchases', 'Lakshmamma Looms', 'Weaving charges', '4', '1000', { kind: 'Job work', billNo: '12' });
+    await saveBill('Purchases', 'Dharmavaram Weavers Co', 'Silk yarn bundle', '20', '1500', { kind: 'purchase', billNo: '0077' });
+    await saveBill('Purchases', 'Lakshmamma Looms', 'Weaving charges', '4', '1000', { kind: 'jobwork', billNo: '12' });
     await owner.goto('/#/ledger?view=party');
     await owner.getByRole('tab', { name: 'Party' }).click();
     await pane(owner).getByPlaceholder('Type name or phone number').fill('Kanchi');

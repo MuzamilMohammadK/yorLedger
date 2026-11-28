@@ -250,6 +250,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
   const [nextFree, setNextFree] = useState<number | null>(null);
   const [saved, setSaved] = useState<Transaction | null>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [linkWarning, setLinkWarning] = useState(false);
   const [invoicePrefix, setInvoicePrefix] = useState('');
   const [stockWarnings, setStockWarnings] = useState<Record<number, string>>({});
   const [stockCatalog, setStockCatalog] = useState<string[]>([]);
@@ -522,7 +523,12 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
       });
       setSaved(res.transaction);
       onSaved?.(res.transaction);
-      if (shop) setPdfUrl(await billPdfUrl(shop, res.transaction));
+      if (shop) {
+        setLinkWarning(false);
+        billPdfUrl(shop, res.transaction)
+          .then(u => setPdfUrl(u))
+          .catch(() => setLinkWarning(true));
+      }
     } catch (e: any) {
       let msg = 'Failed to save bill';
       if (e instanceof ApiError) {
@@ -556,7 +562,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
     const savedBillNo = saved.invoice_prefix ? `${saved.invoice_prefix}${saved.invoice_number}` : saved.invoice_number;
     const targetPhone = kind === 'JOB_WORK' ? customerPhone : party?.phone;
     return (
-      <div className="w-full space-y-4 box-border min-w-0" data-no-swipe>
+      <div className="w-full space-y-4 box-border min-w-0" data-no-swipe data-testid="bill-saved">
         <div className="text-center">
           <CheckCircle2 className="w-14 h-14 mx-auto text-emerald-600" />
           <p className="text-xl font-bold">{t('bill_saved')}</p>
@@ -592,9 +598,27 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
               <MessageCircle className="w-6 h-6" /> {t('share_whatsapp')}
             </button>
           )}
-          <button onClick={reset} className="h-14 rounded-2xl border-2 border-slate-300 text-base font-bold">{t('new_bill')}</button>
+          <button onClick={reset} data-testid="new-bill" className="h-14 rounded-2xl border-2 border-slate-300 text-base font-bold">{t('new_bill')}</button>
           {onDone && <button onClick={onDone} className="h-14 rounded-2xl border-2 border-slate-300 text-base font-bold">{t('done')}</button>}
         </div>
+        {linkWarning && (
+          <div className="flex items-center justify-between rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
+            <span>Link unavailable.</span>
+            <button
+              type="button"
+              onClick={() => {
+                if (!shop) return;
+                setLinkWarning(false);
+                billPdfUrl(shop, saved)
+                  .then(u => setPdfUrl(u))
+                  .catch(() => setLinkWarning(true));
+              }}
+              className="font-bold underline ml-2"
+            >
+              Retry
+            </button>
+          </div>
+        )}
         {formError && <p className="text-base text-rose-700">{formError}</p>}
       </div>
     );
@@ -626,8 +650,9 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
         <div className={`grid gap-2 min-w-0 ${kinds.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
           {kinds.map(k => {
             const { icon: Icon, on } = KIND_UI[k];
+            const testId = k === 'JOB_WORK' ? 'bill-kind-jobwork' : `bill-kind-${k.toLowerCase()}`;
             return (
-              <button key={k} type="button" onClick={() => switchKind(k)}
+              <button key={k} type="button" data-testid={testId} onClick={() => switchKind(k)}
                 className={`min-h-[56px] rounded-2xl border-2 p-2 flex flex-col items-center justify-center gap-1 transition-all min-w-0 ${
                   kind === k ? on : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}>
