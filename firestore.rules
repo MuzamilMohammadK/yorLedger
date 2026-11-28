@@ -32,13 +32,16 @@ service cloud.firestore {
     function isAdmin() { return adminRole() in ['super_admin', 'support', 'viewer']; }
     function isSupportOrAbove() { return adminRole() in ['super_admin', 'support']; }
     function isSuperAdmin() { return adminRole() == 'super_admin'; }
-    function shopDoc(shopId) { return get(/databases/$(database)/documents/shops/$(shopId)); }
+    function shopPath(shopId) { return /databases/$(database)/documents/shops/$(shopId); }
+    function shopDoc(shopId) { return get(shopPath(shopId)); }
     function ownsShop(shopId) {
-      return signedIn() && shopDoc(shopId).data.owner_uid == request.auth.uid;
+      return signedIn()
+        && exists(shopPath(shopId))
+        && shopDoc(shopId).data.get('owner_uid', '') == request.auth.uid;
     }
     // Approval gate: business data is reachable only once the admin approved the shop.
     function approvedOwner(shopId) {
-      return ownsShop(shopId) && shopDoc(shopId).data.status == 'APPROVED';
+      return ownsShop(shopId) && shopDoc(shopId).data.get('status', '') == 'APPROVED';
     }
     function unchanged(keys) {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(keys);

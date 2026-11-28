@@ -253,6 +253,7 @@ export const AdminShopsView: React.FC<Props> = ({
                   {paged.map(s => (
                     <tr
                       key={s.id}
+                      data-testid={`shop-row-${s.id}`}
                       onClick={() => setSelectedId(s.id)}
                       className="hover:bg-indigo-50/40 cursor-pointer transition-colors"
                     >
@@ -303,6 +304,7 @@ export const AdminShopsView: React.FC<Props> = ({
               <button
                 key={s.id}
                 type="button"
+                data-testid={`shop-card-${s.id}`}
                 onClick={() => setSelectedId(s.id)}
                 className="w-full text-left bg-white rounded-2xl border border-slate-200 p-3.5 space-y-1.5"
               >
@@ -422,6 +424,7 @@ const ShopDetailModal: React.FC<{
       <div
         role="dialog"
         aria-modal="true"
+        data-testid="shop-review-panel"
         className="w-full sm:max-w-3xl max-h-[100dvh] sm:max-h-[92vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl"
       >
         <div className="sticky top-0 bg-white border-b border-slate-200 h-16 px-5 flex items-center justify-between z-10">
@@ -693,6 +696,7 @@ const ShopDetailModal: React.FC<{
                     {detail.status !== 'APPROVED' && (
                       <button
                         type="button"
+                        data-testid="shop-approve-btn"
                         disabled={!!busy}
                         onClick={() => run('approve', () => adminApi.decideShop({ shopId, decision: 'APPROVED', reason }))}
                         className="h-10 px-4 rounded-xl bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"

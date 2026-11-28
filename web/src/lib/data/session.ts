@@ -81,11 +81,19 @@ export async function getMe(): Promise<UserSession | null> {
   const userSnap = await getDoc(doc(db, 'users', fbUser.uid));
   if (!userSnap.exists()) return null;
   const u = userSnap.data();
-  const user: User = { id: fbUser.uid, firebase_uid: fbUser.uid, shop_id: u.shop_id, email: u.email,
+  const shopId = typeof u.shop_id === 'string' ? u.shop_id.trim() : '';
+  const user: User = { id: fbUser.uid, firebase_uid: fbUser.uid, shop_id: shopId || null, email: u.email ?? fbUser.email ?? '',
                        role: 'OWNER', created_at: toIso(u.created_at) ?? new Date().toISOString() };
-  const s = await getDoc(shopRef(u.shop_id));
-  const shop = s.exists() ? shopFromDoc(s.id, s.data()) : null;
-  return { user, shop, latest_verification: shop ? await latestVerification(shop.id) : null };
+  if (!shopId) {
+    return { user, shop: null, latest_verification: null };
+  }
+  try {
+    const s = await getDoc(shopRef(shopId));
+    const shop = s.exists() ? shopFromDoc(s.id, s.data()) : null;
+    return { user, shop, latest_verification: shop ? await latestVerification(shop.id) : null };
+  } catch {
+    return { user, shop: null, latest_verification: null };
+  }
 }
 
 /** Live shop status, so approval/rejection appears instantly without reload. */

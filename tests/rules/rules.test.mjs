@@ -280,3 +280,27 @@ test('return_series enforces non-negative integer last_seq; invoice_links is ser
   await assertFails(db.doc('invoice_links/l1').get());
   await assertFails(db.doc('invoice_links/l1').set({ status: 'ACTIVE' }));
 });
+
+test('new user without profile, profile without shopId, first shop creation, and admin list', async () => {
+  const noProfileDb = as('no-profile-uid');
+  await assertSucceeds(noProfileDb.doc('users/no-profile-uid').get());
+  // Missing shop must deny cleanly without a Null value evaluation error
+  await assertFails(noProfileDb.doc('shops/non-existent-shop').get());
+
+  await env.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().doc('users/no-shop-uid').set({ role: 'OWNER', email: 'noshop@x.in', created_at: now });
+  });
+  const noShopDb = as('no-shop-uid');
+  await assertSucceeds(noShopDb.doc('users/no-shop-uid').get());
+  await assertFails(noShopDb.doc('shops/missing-shop').get());
+
+  // New user creating their first shop
+  const firstShopDb = as('first-shop-uid');
+  const batch = firstShopDb.batch();
+  batch.set(firstShopDb.doc('shops/sFirst'), shop('first-shop-uid', 'PENDING'));
+  batch.set(firstShopDb.doc('users/first-shop-uid'), { shop_id: 'sFirst', role: 'OWNER', email: 'first@x.in', created_at: now });
+  await assertSucceeds(batch.commit());
+
+  // Admin reading the shop list
+  await assertSucceeds(as(ADMIN, { admin: true, adminRole: 'super_admin' }).collection('shops').get());
+});

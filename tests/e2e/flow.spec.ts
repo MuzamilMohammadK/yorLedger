@@ -4,7 +4,7 @@
 import { test, expect, Page, Locator } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { calculateGstinChecksum } from '../../shared/dist/index.js';
-import { assertEmulatorsReady, createAdmin, loginAsAdminAndOpenShops } from './helpers.js';
+import { assertEmulatorsReady, clearEmulators, createAdmin, loginAsAdminAndOpenShops, openShopFromList } from './helpers.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/gst-certificate.jpg', import.meta.url));
 const gstin = (first14: string) => first14 + calculateGstinChecksum(first14);
@@ -12,7 +12,6 @@ const gstin = (first14: string) => first14 + calculateGstinChecksum(first14);
 let shot = 0;
 async function snap(page: Page, name: string) {
   shot++;
-  await page.waitForTimeout(400);
   const dir = fileURLToPath(new URL(`../../test-results/screens/${test.info().project.name}/`, import.meta.url));
   await page.screenshot({ path: `${dir}${String(shot).padStart(2, '0')}-${name}.png`, fullPage: true });
 }
@@ -23,13 +22,18 @@ const vis = (l: Locator) => l.filter({ visible: true }).first();
 /** The visible pane of the Ledger pager (all three panes stay mounted). */
 const pane = (page: Page): Locator => page.locator('[role="tabpanel"][aria-hidden="false"]');
 
-test('complete shop journey', async ({ browser }, info) => {
+test.beforeEach(async () => {
   await assertEmulatorsReady();
+  await clearEmulators();
+});
+
+test('complete shop journey', async ({ browser }, info) => {
   shot = 0;
   const tag = info.project.name;
-  const ownerEmail = `owner-${tag}-${Date.now()}@shop.test`;
-  const adminEmail = `admin-${tag}-${Date.now()}@shop.test`;
-  const shopName = `Sri Lakshmi Silks ${tag}`;
+  const uniq = `w${info.workerIndex}r${info.retry}-${Date.now()}`;
+  const ownerEmail = `owner-${tag}-${uniq}@shop.test`;
+  const adminEmail = `admin-${tag}-${uniq}@shop.test`;
+  const shopName = `Sri Lakshmi Silks ${tag} ${uniq}`;
   const owner = await (await browser.newContext({ ...info.project.use })).newPage();
   // Surface app errors in the CI log.
   owner.on('console', m => { if (m.type() === 'error') console.log(`[browser ${tag}] ${m.text()}`); });
@@ -58,13 +62,13 @@ test('complete shop journey', async ({ browser }, info) => {
     await createAdmin(adminEmail, 'Admin@12345');
     const admin = await (await browser.newContext({ ...info.project.use })).newPage();
     await loginAsAdminAndOpenShops(admin, adminEmail, 'Admin@12345');
-    await expect(admin.getByText(shopName)).toBeVisible();
-    await admin.getByText(shopName).click();
+    await openShopFromList(admin, shopName, tag === 'phone');
+    const panel = admin.getByTestId('shop-review-panel');
     await snap(admin, 'admin-review');
-    await admin.getByRole('button', { name: 'Approve', exact: true }).first().click();
-    await expect(admin.getByText('APPROVED').first()).toBeVisible();
-    await admin.getByRole('button', { name: 'Approve', exact: true }).last().click();
-    await expect(admin.getByText('Review history').locator('..').getByText(/APPROVED ·/)).toBeVisible();
+    await panel.getByRole('button', { name: 'Approve', exact: true }).first().click();
+    await expect(panel.getByText('APPROVED').first()).toBeVisible();
+    await panel.getByTestId('shop-approve-btn').click();
+    await expect(panel.getByText('Review history').locator('..').getByText(/APPROVED ·/)).toBeVisible();
     await snap(admin, 'admin-approved');
     await admin.context().close();
   });
@@ -216,7 +220,7 @@ test('complete shop journey', async ({ browser }, info) => {
     await snap(owner, 'dashboard');
     for (const r of ['purchase', 'sales', 'job', 'gst']) {
       await owner.goto(`/#/reports?r=${r}`);
-      await owner.waitForTimeout(800);
+      await expect(owner.getByRole('heading').first()).toBeVisible();
       await snap(owner, `report-${r}`);
     }
     await expect(vis(owner.getByText(/Net GST payable/i))).toBeVisible();

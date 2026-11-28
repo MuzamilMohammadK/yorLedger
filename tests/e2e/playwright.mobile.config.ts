@@ -10,7 +10,7 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: 'http://127.0.0.1:4174',
-    channel: 'chrome',
+    ...(process.env.CI ? {} : { channel: 'chrome' }),
     locale: 'en-IN',
     timezoneId: 'Asia/Kolkata',
   },

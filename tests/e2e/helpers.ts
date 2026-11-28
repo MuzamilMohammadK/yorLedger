@@ -22,6 +22,28 @@ export async function assertEmulatorsReady(timeoutMs = 15_000): Promise<void> {
   throw new Error(`Firebase emulators not ready at ${AUTH_EMULATOR} / ${FIRESTORE_EMULATOR} within ${timeoutMs}ms`);
 }
 
+/** Clear Firestore and Auth emulator state so every test/retry starts clean. */
+export async function clearEmulators(): Promise<void> {
+  await Promise.all([
+    fetch(`${FIRESTORE_EMULATOR}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, {
+      method: 'DELETE'
+    }),
+    fetch(`${AUTH_EMULATOR}/emulator/v1/projects/${PROJECT_ID}/accounts`, {
+      method: 'DELETE'
+    })
+  ]);
+}
+
+/** Open a shop from the Admin Shops list using the viewport-specific test id. */
+export async function openShopFromList(admin: Page, shopName: string, isPhone: boolean): Promise<void> {
+  const selector = isPhone ? '[data-testid^="shop-card-"]' : '[data-testid^="shop-row-"]';
+  const item = admin.locator(selector).filter({ hasText: shopName });
+  await expect(item).toHaveCount(1);
+  await expect(item).toBeVisible();
+  await item.click();
+  await expect(admin.getByTestId('shop-review-panel')).toBeVisible();
+}
+
 /** Create an admin user in the Auth emulator with `{ admin: true }` custom claims. */
 export async function createAdmin(email: string, password: string): Promise<void> {
   const r = await fetch(`${AUTH_EMULATOR}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, {
