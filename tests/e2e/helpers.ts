@@ -90,8 +90,12 @@ export async function loginAsOwner(page: Page, email: string, password: string):
 /** Forward browser console errors/warnings, pageerrors, failed requests, and non-2xx responses. */
 export function attachDiagnostics(page: Page, label: string): { failedRequests: string[] } {
   const failedRequests: string[] = [];
+  const isHarmlessNoise = (text: string) =>
+    text.includes('Service Worker registration blocked by Playwright') ||
+    text.includes('cleardot.gif');
+
   page.on('console', m => {
-    if (m.type() === 'error' || m.type() === 'warning') {
+    if ((m.type() === 'error' || m.type() === 'warning') && !isHarmlessNoise(m.text())) {
       console.log(`[console.${m.type()} ${label}] ${m.text()}`);
     }
   });
@@ -99,12 +103,17 @@ export function attachDiagnostics(page: Page, label: string): { failedRequests: 
     console.log(`[pageerror ${label}] ${e.message}`);
   });
   page.on('requestfailed', req => {
-    const msg = `${req.method()} ${req.url()} -> ${req.failure()?.errorText ?? 'failed'}`;
+    const errText = req.failure()?.errorText ?? 'failed';
+    if ((req.url().includes('/Listen/channel') && errText.includes('ERR_ABORTED')) || isHarmlessNoise(req.url())) {
+      return;
+    }
+    const msg = `${req.method()} ${req.url()} -> ${errText}`;
     failedRequests.push(msg);
     console.log(`[requestfailed ${label}] ${msg}`);
   });
   page.on('response', async res => {
     if (res.status() >= 400) {
+      if (res.url().includes('/Listen/channel') && res.status() === 400) return;
       let bodySnippet = '';
       try {
         bodySnippet = (await res.text()).slice(0, 2048);

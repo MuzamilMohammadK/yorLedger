@@ -73,8 +73,8 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
     try { await fn(); } catch (e: any) { setError(e.message); }
   };
 
-  const row = (label: string, value: React.ReactNode, strong = false) => (
-    <div className={`flex justify-between gap-3 ${strong ? 'text-lg font-bold text-slate-900' : 'text-base text-slate-700'}`}>
+  const row = (label: string, value: React.ReactNode, strong = false, testId?: string) => (
+    <div data-testid={testId} className={`flex justify-between gap-3 ${strong ? 'text-lg font-bold text-slate-900' : 'text-base text-slate-700'}`}>
       <span>{label}</span><span className="text-right">{value}</span>
     </div>
   );
@@ -143,11 +143,11 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
           {/* GST breakdown and dues (§10.3) */}
           <div className="space-y-1">
             {bill.type === 'JOB_WORK' && row('Total sarees', (bill.items ?? []).reduce((s, it) => s + (it.quantity || 0), 0))}
-            {row(t('items_total'), rs(bill.subtotal_paise))}
+            {row(t('items_total'), rs(bill.subtotal_paise), false, 'bill-subtotal-line')}
             {isInter
-              ? row(`IGST ${pct}%`, rs(bill.igst_paise))
-              : <>{row(`CGST ${pct / 2}%`, rs(bill.cgst_paise))}{row(`SGST ${pct / 2}%`, rs(bill.sgst_paise))}</>}
-            {row(t('bill_total'), rs(bill.grand_total_paise), true)}
+              ? row(`IGST ${pct}%`, rs(bill.igst_paise), false, 'tax-line-igst')
+              : <>{row(`CGST ${pct / 2}%`, rs(bill.cgst_paise), false, 'tax-line-cgst')}{row(`SGST ${pct / 2}%`, rs(bill.sgst_paise), false, 'tax-line-sgst')}</>}
+            {row(t('bill_total'), rs(bill.grand_total_paise), true, 'bill-total-line')}
             {retTotal > 0 ? (
               <div className="pt-1.5 pb-1 border-y border-slate-100 space-y-1">
                 {buildInvoiceReturnLines({
@@ -160,7 +160,7 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
                   formatDateFn: fmtDate
                 }).map((rr, idx) => (
                   <React.Fragment key={idx}>
-                    {row(rr.label, `− ${rs(Math.abs(rr.amountPaise))}`)}
+                    {row(rr.label, `− ${rs(Math.abs(rr.amountPaise))}`, false, rr.label.includes('GST') ? 'returns-tax-line' : undefined)}
                   </React.Fragment>
                 ))}
                 {row('Net bill value', rs(netBillValue), true)}

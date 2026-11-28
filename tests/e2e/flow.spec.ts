@@ -193,7 +193,7 @@ test('complete shop journey', async ({ browser }, info) => {
 
   await test.step('8. return two sarees on the sale', async () => {
     await openBill('Kanchi Retail');
-    await expect(owner.getByRole('dialog').getByText('IGST 5%')).toBeVisible();
+    await expect(owner.getByRole('dialog').getByTestId('tax-line-igst')).toContainText('IGST 5%');
     await snap(owner, 'sale-details');
     await owner.getByRole('button', { name: 'Return goods' }).click();
     await owner.getByRole('button', { name: '+' }).click();
@@ -269,10 +269,14 @@ test('complete shop journey', async ({ browser }, info) => {
     await owner.getByRole('button', { name: 'GST & tax' }).click();
     await owner.getByLabel('Default GST rate').selectOption('12');
     await owner.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(owner.getByText('Saved')).toBeVisible();
+    await expect(owner.getByText('Saved', { exact: true })).toBeVisible();
     await snap(owner, 'settings-gst');
     await openBill('Kanchi Retail');
-    await expect(owner.getByRole('dialog').getByText('IGST 5%')).toBeVisible(); // snapshot unchanged
+    const dialog = owner.getByRole('dialog');
+    await expect(dialog.getByTestId('bill-subtotal-line')).toContainText('₹1,25,000.00');
+    await expect(dialog.getByTestId('tax-line-igst')).toContainText('IGST 5%');
+    await expect(dialog.getByTestId('tax-line-igst')).toContainText('₹6,250.00');
+    await expect(dialog).not.toContainText('IGST 12%'); // snapshot unchanged
     await snap(owner, 'sale-after-settings');
   });
 });
