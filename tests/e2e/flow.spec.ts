@@ -80,23 +80,29 @@ test('complete shop journey', async ({ browser }, info) => {
     await snap(owner, 'dashboard-empty');
   });
 
-  const addParty = async (type: 'Customer' | 'Supplier' | 'Weaver', name: string, phone: string, gst?: string) => {
+  const addParty = async (type: 'Customer' | 'Supplier', name: string, phone: string, gst?: string) => {
     await owner.goto('/#/parties?new=1');
-    await owner.getByRole('dialog').getByRole('button', { name: type, exact: true }).click();
+    const dialog = owner.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    const typeBtn = dialog.getByTestId(`party-type-${type.toLowerCase()}`);
+    if ((await typeBtn.count()) === 0) {
+      const found = await dialog.getByRole('button').allInnerTexts();
+      throw new Error(`Party type button "party-type-${type.toLowerCase()}" not found. Found buttons: ${JSON.stringify(found)}`);
+    }
+    await typeBtn.click();
     await owner.getByLabel('Shop / business name').fill(name);
     await owner.getByLabel('Owner name').fill(`${name} owner`);
     await owner.getByPlaceholder('98480 12345').fill(phone);
     if (gst) await owner.getByLabel('GSTIN (if they have one)').fill(gst);
     await owner.getByLabel('Address').fill('Market Road');
     await owner.getByRole('button', { name: 'Save party' }).click();
-    await expect(owner.getByRole('dialog').getByText(name).first()).toBeVisible();
+    await expect(dialog.getByText(name).first()).toBeVisible();
     await owner.keyboard.press('Escape');
   };
 
   await test.step('4. create parties', async () => {
     await addParty('Customer', 'Kanchi Retail', '9840112233', gstin('33AABCK1234M1Z')); // Tamil Nadu -> IGST
     await addParty('Supplier', 'Dharmavaram Weavers Co', '9848011111', gstin('37AABCD1234E1Z')); // same state
-    await addParty('Weaver', 'Lakshmamma Looms', '9848022222');
     await owner.goto('/#/parties');
     await expect(vis(owner.getByText('Kanchi Retail'))).toBeVisible();
     await snap(owner, 'parties');

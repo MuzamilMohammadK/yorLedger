@@ -4,8 +4,8 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: '.',
   testMatch: 'flow.spec.ts',
-  timeout: 240_000,
-  expect: { timeout: 15_000 },
+  timeout: 120_000,
+  expect: { timeout: 10_000 },
   retries: process.env.CI ? 1 : 0,
   fullyParallel: false,
   workers: 1,
@@ -13,6 +13,8 @@ export default defineConfig({
   outputDir: '../../test-results',
   use: {
     baseURL: 'http://127.0.0.1:4173',
+    actionTimeout: 15_000,
+    navigationTimeout: 30_000,
     serviceWorkers: 'block',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',

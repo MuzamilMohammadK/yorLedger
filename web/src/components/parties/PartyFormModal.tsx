@@ -121,7 +121,7 @@ export const PartyFormModal: React.FC<PartyFormModalProps> = ({ isOpen, onClose,
           <p className={lbl}>{t('who_is_party')}</p>
           <div className="grid grid-cols-2 gap-2">
             {TYPES.map(({ type: ty, icon: Icon }) => (
-              <button key={ty} type="button" onClick={() => setType(ty)}
+              <button key={ty} type="button" data-testid={`party-type-${ty.toLowerCase()}`} onClick={() => setType(ty)}
                 className={`min-h-[72px] rounded-2xl border-2 flex flex-col items-center justify-center gap-1 ${type === ty ? 'border-indigo-600 bg-indigo-50 text-indigo-900' : 'border-slate-200 text-slate-600'}`}>
                 <Icon className="w-7 h-7" /><span className="text-base font-bold">{t(`type_${ty}` as any)}</span>
               </button>
