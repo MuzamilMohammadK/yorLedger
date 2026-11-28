@@ -103,9 +103,15 @@ export function attachDiagnostics(page: Page, label: string): { failedRequests: 
     failedRequests.push(msg);
     console.log(`[requestfailed ${label}] ${msg}`);
   });
-  page.on('response', res => {
+  page.on('response', async res => {
     if (res.status() >= 400) {
-      const msg = `${res.status()} ${res.request().method()} ${res.url()}`;
+      let bodySnippet = '';
+      try {
+        bodySnippet = (await res.text()).slice(0, 2048);
+      } catch {
+        // body unavailable
+      }
+      const msg = `${res.status()} ${res.request().method()} ${res.url()}${bodySnippet ? ` | body: ${bodySnippet}` : ''}`;
       failedRequests.push(msg);
       console.log(`[http ${label}] ${msg}`);
     }

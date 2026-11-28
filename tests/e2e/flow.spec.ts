@@ -125,6 +125,7 @@ test('complete shop journey', async ({ browser }, info) => {
     if (opts.kind === 'jobwork') {
       const custInput = p.getByRole('combobox', { name: /Customer name/i });
       await custInput.fill(party);
+      await p.getByPlaceholder('10-digit mobile number').fill('9848022222');
     } else {
       const combo = p.getByRole('combobox', { name: /Who is this bill for/i });
       await combo.fill(party.split(' ')[0]);
@@ -153,9 +154,16 @@ test('complete shop journey', async ({ browser }, info) => {
     if (outcome === 'error') {
       const errText = await errEl.innerText().catch(() => '(unreadable)');
       await snap(owner, `bill-error-${opts.kind ?? view}`);
-      throw new Error(`Save bill failed (${opts.kind ?? view}): ${errText}. Failed requests: ${JSON.stringify(diag.failedRequests)}`);
+      const fullErr = `Save bill failed (${opts.kind ?? view}): ${errText}. Failed requests: ${JSON.stringify(diag.failedRequests)}`;
+      console.error(fullErr);
+      await info.attach('bill-save-error', { body: fullErr, contentType: 'text/plain' });
+      throw new Error(fullErr);
     }
     await expect(savedEl).toContainText(party);
+    if (opts.billNo) {
+      await expect(savedEl).toContainText(String(Number(opts.billNo)));
+    }
+    await expect(savedEl).toContainText('₹');
     await snap(owner, `bill-saved-${opts.kind ?? view}`);
   };
 
