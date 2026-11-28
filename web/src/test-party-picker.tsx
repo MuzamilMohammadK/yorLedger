@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
-import { Party, Shop } from '@yorbalance/shared';
+import { Party, Shop, StockItemSummary } from '@yorbalance/shared';
 import { AuthContext } from './context/AuthContext';
 import { I18nProvider } from './i18n';
 import { NewTransactionModal } from './components/ledger/NewTransactionModal';
@@ -50,8 +50,22 @@ const mockParties: Party[] = [
   invoice_settings: { invoice_prefix: '' },
   app_preferences: { item_hsn_map: {} },
 });
-(api as any).getStockTally = async () => [
-  { item_name: 'Zari Polish', in_hand_balance: 10 },
+api.getStockTally = async (): Promise<StockItemSummary[]> => [
+  {
+    item_name: 'Zari Polish',
+    opening: 10,
+    purchased: 0,
+    produced: 0,
+    sold: 0,
+    sent_to_polish: 0,
+    received_from_polish: 0,
+    returned: 0,
+    closing_balance: 10,
+    in_hand_balance: 10,
+    low_stock_threshold: 2,
+    is_low_stock: false,
+    stock_value_paise: 0,
+  },
 ];
 (api as any).nextSaleInvoiceNo = async () => 101;
 (api as any).isSaleInvoiceFree = async () => true;
@@ -91,13 +105,13 @@ const Harness: React.FC = () => {
         isApproved: true,
         isPending: false,
         isRejected: false,
-        loginWithEmail: async () => {},
-        loginWithGoogle: async () => {},
-        loginAsAdmin: async () => {},
-        registerShop: async () => {},
-        sendResetEmail: async () => {},
-        logout: async () => {},
-        refreshSession: async () => {},
+        loginWithEmail: async () => { },
+        loginWithGoogle: async () => { },
+        loginAsAdmin: async () => { },
+        registerShop: async () => { },
+        sendResetEmail: async () => { },
+        logout: async () => { },
+        refreshSession: async () => { },
       }}>
         <I18nProvider>
           <div className="p-4">
@@ -106,7 +120,7 @@ const Harness: React.FC = () => {
               isOpen={open}
               parties={mockParties}
               onClose={() => setOpen(false)}
-              onSuccess={() => {}}
+              onSuccess={() => { }}
               onNavigateToNewParty={() => { window.__newPartyClicked = true; }}
             />
           </div>

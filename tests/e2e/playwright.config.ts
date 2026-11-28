@@ -3,16 +3,20 @@ import { defineConfig, devices } from '@playwright/test';
 // §19.3 end-to-end flow against the Firebase emulators (see package.json "test:e2e").
 export default defineConfig({
   testDir: '.',
+  testMatch: 'flow.spec.ts',
   timeout: 240_000,
   expect: { timeout: 15_000 },
+  retries: process.env.CI ? 1 : 0,
   fullyParallel: false,
   workers: 1,
   reporter: [['list'], ['html', { open: 'never', outputFolder: '../../playwright-report' }]],
   outputDir: '../../test-results',
   use: {
     baseURL: 'http://127.0.0.1:4173',
-    trace: 'retain-on-failure',
+    serviceWorkers: 'block',
+    trace: 'on-first-retry',
     screenshot: 'only-on-failure',
+    video: 'retain-on-failure',
     locale: 'en-IN',
     timezoneId: 'Asia/Kolkata'
   },

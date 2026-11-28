@@ -4,9 +4,8 @@
 import { test, expect, Page, Locator } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { calculateGstinChecksum } from '../../shared/dist/index.js';
+import { assertEmulatorsReady, createAdmin, loginAsAdminAndOpenShops } from './helpers.js';
 
-const AUTH = 'http://127.0.0.1:9099';
-const PROJECT = 'demo-yorledger';
 const fixture = fileURLToPath(new URL('./fixtures/gst-certificate.jpg', import.meta.url));
 const gstin = (first14: string) => first14 + calculateGstinChecksum(first14);
 
@@ -24,18 +23,8 @@ const vis = (l: Locator) => l.filter({ visible: true }).first();
 /** The visible pane of the Ledger pager (all three panes stay mounted). */
 const pane = (page: Page): Locator => page.locator('[role="tabpanel"][aria-hidden="false"]');
 
-async function createAdmin(email: string, password: string) {
-  const r = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true })
-  });
-  const { localId } = await r.json();
-  await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts:update`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
-    body: JSON.stringify({ localId, customAttributes: JSON.stringify({ admin: true }) })
-  });
-}
-
 test('complete shop journey', async ({ browser }, info) => {
+  await assertEmulatorsReady();
   shot = 0;
   const tag = info.project.name;
   const ownerEmail = `owner-${tag}-${Date.now()}@shop.test`;
@@ -68,16 +57,13 @@ test('complete shop journey', async ({ browser }, info) => {
   await test.step('2. admin approves document and shop', async () => {
     await createAdmin(adminEmail, 'Admin@12345');
     const admin = await (await browser.newContext({ ...info.project.use })).newPage();
-    await admin.goto('/#/admin-login');
-    await admin.getByPlaceholder('admin@example.com').fill(adminEmail);
-    await admin.getByPlaceholder('Enter administrator password').fill('Admin@12345');
-    await admin.getByRole('button', { name: /Authenticate/ }).click();
-    await expect(admin.getByText('Shop verification')).toBeVisible();
+    await loginAsAdminAndOpenShops(admin, adminEmail, 'Admin@12345');
+    await expect(admin.getByText(shopName)).toBeVisible();
     await admin.getByText(shopName).click();
     await snap(admin, 'admin-review');
     await admin.getByRole('button', { name: 'Approve', exact: true }).first().click();
     await expect(admin.getByText('APPROVED').first()).toBeVisible();
-    await admin.getByRole('button', { name: 'Approve shop' }).click();
+    await admin.getByRole('button', { name: 'Approve', exact: true }).last().click();
     await expect(admin.getByText('Review history').locator('..').getByText(/APPROVED ·/)).toBeVisible();
     await snap(admin, 'admin-approved');
     await admin.context().close();
@@ -121,12 +107,26 @@ test('complete shop journey', async ({ browser }, info) => {
     // A previous save leaves this pane on the "Bill saved" panel: start a new bill.
     if (await p.getByText('Bill saved').isVisible()) await p.getByRole('button', { name: 'New bill', exact: true }).click();
     if (opts.kind) await p.getByRole('button', { name: opts.kind, exact: true }).click();
-    await p.getByPlaceholder('Type name or phone number').fill(party.split(' ')[0]);
-    await p.getByRole('button', { name: new RegExp(party) }).first().click();
-    if (opts.billNo) await p.getByLabel('Bill number').fill(opts.billNo);
-    await p.getByLabel('Item', { exact: true }).fill(item);
-    await p.getByLabel('Qty').fill(qty);
-    await p.getByLabel('Price ₹').fill(rate);
+    if (opts.kind === 'Job work') {
+      const custInput = p.getByRole('combobox', { name: /Customer name/i });
+      await custInput.fill(party);
+    } else {
+      const combo = p.getByRole('combobox', { name: /Who is this bill for/i });
+      await combo.fill(party.split(' ')[0]);
+      await p.getByRole('option', { name: new RegExp(party) }).first().click();
+    }
+    if (opts.billNo) await p.getByLabel('Invoice No').fill(opts.billNo);
+    if (opts.kind === 'Job work') {
+      await p.getByText('-- Select Saree --').click();
+      await p.getByRole('button', { name: 'Add one' }).click();
+      await p.getByPlaceholder('Type saree name').fill(item);
+      await p.locator('.jw-row input[inputmode="numeric"]').first().fill(qty);
+      await p.locator('.jw-row input[inputmode="decimal"]').first().fill(rate);
+    } else {
+      await p.getByPlaceholder('e.g. Silk saree').fill(item);
+      await p.locator('input[inputmode="numeric"]').nth(1).fill(qty);
+      await p.locator('input[inputmode="decimal"]').first().fill(rate);
+    }
     await snap(owner, `bill-${view}-${opts.kind ?? 'sale'}`);
     await p.getByRole('button', { name: 'Save bill' }).click();
     await expect(p.getByText('Bill saved')).toBeVisible();
