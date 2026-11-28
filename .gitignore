@@ -1,6 +1,8 @@
 node_modules/
 dist/
-lib/
+/lib/
+functions/lib/
+shared/lib/
 build/
 .env
 .env.*

@@ -15,8 +15,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check import filename casing
+        run: node scripts/check-import-casing.mjs
       - name: Shared domain tests (tax, returns, scanning parsers)
         run: npm test
+      - name: Type-check web (tsc --noEmit)
+        run: npm run build --workspace=shared && npx tsc -p web/tsconfig.json --noEmit
       - name: Build website
         run: npm run build
 

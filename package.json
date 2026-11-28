@@ -11,6 +11,8 @@
     "dev": "npm run build --workspace=shared && npm run dev --workspace=web",
     "build": "npm run build --workspace=shared && npm run build --workspace=web",
     "test": "npm run build --workspace=shared && npm test --workspace=shared",
+    "prepare": "git config core.hooksPath .githooks || true",
+    "check:casing": "node scripts/check-import-casing.mjs",
     "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes",
     "deploy:web": "npm run build && firebase deploy --only hosting",
     "test:rules": "firebase emulators:exec --only firestore --project demo-yorledger \"node --test tests/rules/rules.test.mjs\"",

@@ -58,6 +58,8 @@ shops/{shopId}/polishing/{id}       sarees given to / received from polishers
 
 CI runs all three on every push, and uploads screenshots of every screen as the `e2e-screens-and-report` artifact.
 
+> **Release note:** Always test `npm ci`, `npx tsc -p web/tsconfig.json --noEmit`, and `npm run build` from a clean clone before releasing so `.gitignore` or case-sensitivity issues cannot slip into CI.
+
 ## Run locally
 
 ```bash
