@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// Firebase Storage rules: each shop's watermark & signature are private to that shop's owner.
+// Only raster images (PNG, JPEG) are permitted; SVG is disallowed to prevent stored XSS.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /shops/{shopId}/watermark/{fileName} {
+      function isShopOwner() {
+        return request.auth != null
+          && firestore.get(/databases/(default)/documents/shops/$(shopId)).data.owner_uid == request.auth.uid;
+      }
+      allow read: if isShopOwner();
+      allow write: if isShopOwner()
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg)');
+      allow delete: if isShopOwner();
+    }
+    match /shops/{shopId}/signature/{fileName} {
+      function isSigOwner() {
+        return request.auth != null
+          && firestore.get(/databases/(default)/documents/shops/$(shopId)).data.owner_uid == request.auth.uid;
+      }
+      allow read: if isSigOwner();
+      allow write: if isSigOwner()
+        && request.resource.size <= 1 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg)');
+      allow delete: if isSigOwner();
+    }
+  }
+}

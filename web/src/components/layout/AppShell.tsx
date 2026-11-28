@@ -5,6 +5,13 @@ import { BillKind, Party, AdminAnnouncementConfig, formatPaiseToINR } from '@yor
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { todayIST } from '../../lib/data/util';
+import {
+  initAppUpdater,
+  subscribeAppUpdate,
+  applyAppUpdate,
+  dismissUpdateBanner,
+  AppUpdateState
+} from '../../lib/appUpdate';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n, LANGUAGES } from '../../i18n';
 import { api } from '../../lib/api';
@@ -58,7 +65,13 @@ export const AppShell: React.FC = () => {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [announcement, setAnnouncement] = useState<AdminAnnouncementConfig | null>(null);
+  const [appUpdate, setAppUpdate] = useState<AppUpdateState | null>(null);
   const { data: partyData } = useLive(() => api.getParties(), []);
+
+  useEffect(() => {
+    initAppUpdater();
+    return subscribeAppUpdate(setAppUpdate);
+  }, []);
 
   useEffect(() => {
     return onSnapshot(
@@ -117,7 +130,7 @@ export const AppShell: React.FC = () => {
 
   return (
     <ShellContext.Provider value={shell}>
-      <div className="h-[100dvh] overflow-hidden bg-slate-50 md:flex">
+      <div className="h-[100dvh] overflow-hidden bg-slate-50 flex flex-col md:flex-row">
         {/* Desktop sidebar (220px, constant, collapsible to icon strip) */}
         <aside className={`hidden md:flex ${sidebarCollapsed ? 'md:w-[68px] px-2' : 'md:w-[220px] px-3'} shrink-0 flex-col gap-1.5 border-r border-slate-200 bg-white py-3 h-full transition-all`}>
           <div className={`flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between px-1'} pb-2`}>
@@ -202,9 +215,30 @@ export const AppShell: React.FC = () => {
 
           <main className={
             isInnerScrollPage
-              ? 'flex-1 min-h-0 w-full px-4 md:px-6 pt-4 md:pt-5 pb-20 md:pb-4 flex flex-col overflow-hidden'
-              : 'flex-1 min-h-0 w-full px-4 md:px-6 py-4 md:py-5 pb-28 md:pb-8 overflow-y-auto overflow-x-hidden'
+              ? 'flex-1 min-h-0 w-full px-3 sm:px-4 md:px-6 pt-3 sm:pt-4 md:pt-5 pb-28 md:pb-4 flex flex-col overflow-y-auto overflow-x-hidden md:overflow-hidden'
+              : 'flex-1 min-h-0 w-full px-3 sm:px-4 md:px-6 py-3 sm:py-4 md:py-5 pb-28 md:pb-8 overflow-y-auto overflow-x-hidden'
           }>
+            {appUpdate?.waitingWorker && !appUpdate.bannerDismissed && (
+              <div className="mb-3 rounded-xl border border-indigo-300 bg-indigo-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-indigo-950">
+                <span>A new version is available.</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => applyAppUpdate()}
+                    className="px-3 py-1 rounded-lg bg-indigo-700 text-white font-bold hover:bg-indigo-800"
+                  >
+                    Update
+                  </button>
+                  <button
+                    type="button"
+                    onClick={dismissUpdateBanner}
+                    className="px-2 py-1 rounded-lg text-indigo-700 hover:bg-indigo-100"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
             {announcement?.maintenance_mode && (
               <div className="mb-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-900">
                 Maintenance notice: {announcement.maintenance_message}

@@ -1189,8 +1189,16 @@ export const compute = {
 
     if (dataType === 'transactions') {
       const txs = loadTransactions(shopId);
-      const header = 'Invoice Number,Date,Party Name,Party Type,Type,Subtotal (INR),CGST (INR),SGST (INR),IGST (INR),Grand Total (INR),Paid (INR),Returns (INR),Pending (INR),Status\n';
+      const allReturns = loadReturns(shopId);
+      const header = 'Invoice Number,Date,Party Name,Party Type,Type,Subtotal (INR),CGST (INR),SGST (INR),IGST (INR),Grand Total (INR),Paid (INR),Returns (INR),Return Dates,Pending (INR),Refund / Credit (INR),Status\n';
       const rows = txs.map(t => {
+        const retDates = allReturns
+          .filter(r => r.transaction_id === t.id)
+          .map(r => r.return_date)
+          .sort()
+          .join('; ');
+        const rawBal = Math.max(0, t.grand_total_paise - (t.return_paise || 0)) - t.paid_paise;
+        const refundCredit = rawBal < 0 ? Math.abs(rawBal) : 0;
         return [
           `"${t.invoice_number}"`,
           `"${t.invoice_date}"`,
@@ -1204,7 +1212,9 @@ export const compute = {
           (t.grand_total_paise / 100).toFixed(2),
           (t.paid_paise / 100).toFixed(2),
           ((t.return_paise || 0) / 100).toFixed(2),
+          `"${retDates}"`,
           (t.pending_paise / 100).toFixed(2),
+          (refundCredit / 100).toFixed(2),
           `"${t.status}"`
         ].join(',');
       }).join('\n');

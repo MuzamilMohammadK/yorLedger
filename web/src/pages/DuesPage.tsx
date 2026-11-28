@@ -103,7 +103,7 @@ export const DuesPage: React.FC = () => {
   ];
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden min-w-0">
+    <div className="md:flex-1 md:min-h-0 flex flex-col gap-2.5 md:overflow-hidden min-w-0">
       <div className="shrink-0 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900">{t('nav_dues')}</h1>
@@ -175,7 +175,7 @@ export const DuesPage: React.FC = () => {
       {bills && !list.length && <p className="py-10 text-center text-lg text-slate-500">{t('nothing_pending')}</p>}
 
       {list.length > 0 && (
-        <div ref={listScrollRef} className="flex-1 min-h-0 overflow-y-auto pb-4">
+        <div ref={listScrollRef} className="md:flex-1 md:min-h-0 md:overflow-y-auto pb-4">
           <div className="grid gap-3 lg:grid-cols-2">
         {list.map(b => {
           const st = statusOf(b);
@@ -225,9 +225,13 @@ export const DuesPage: React.FC = () => {
                   </div>
                 )}
                 <div className="mt-2">
-                  <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Balance due</span>
-                  <p className={`text-2xl font-extrabold tabular-nums ${collect ? 'text-emerald-700' : 'text-rose-700'}`}>
-                    {tab === 'pending' ? rs(b.pending_paise) : credit < 0 ? `${t('credit')} ${rs(-credit)}` : rs(0)}
+                  <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    {tab === 'completed' && credit < 0
+                      ? (collect ? 'Refund / credit due to customer' : 'Refund / credit due from supplier')
+                      : 'Balance due'}
+                  </span>
+                  <p className={`text-2xl font-extrabold tabular-nums ${tab === 'completed' && credit < 0 ? 'text-indigo-700' : collect ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    {tab === 'pending' ? rs(b.pending_paise) : credit < 0 ? rs(-credit) : rs(0)}
                   </p>
                 </div>
               </button>

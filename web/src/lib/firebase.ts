@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { connectAuthEmulator } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
+import { getStorage } from 'firebase/storage';
 
 // Firebase web config identifies the project; it is not a secret (access is
 // controlled by firestore.rules). Values come from web/.env.production.
@@ -35,6 +36,7 @@ if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
 export const app = getApps()[0] ?? initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const functions = getFunctions(app);
+export const storage = getStorage(app);
 
 // Offline cache: reads are served locally and writes are queued while the shop
 // has no internet, then synced. This also keeps the free-tier read count low.

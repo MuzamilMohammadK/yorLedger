@@ -180,7 +180,15 @@ class ShopCache {
             index: Number(it.index),
             name: String(it.name ?? bill?.items?.[it.index]?.name ?? ''),
             qty: Number(it.qty ?? 0),
-            rate_paise: bill?.items?.[it.index]?.rate !== undefined ? Number(bill.items[it.index].rate) : undefined
+            rate_paise: it.rate_paise !== undefined ? Number(it.rate_paise) : (bill?.items?.[it.index]?.rate !== undefined ? Number(bill.items[it.index].rate) : undefined),
+            hsn_code: it.hsn_code ?? bill?.items?.[it.index]?.hsn_code ?? null,
+            gst_rate_bp: it.gst_rate_bp !== undefined ? Number(it.gst_rate_bp) : (bill?.gst_bp !== undefined ? Number(bill.gst_bp) : undefined),
+            taxable_paise: it.taxable_paise !== undefined ? Number(it.taxable_paise) : undefined,
+            cgst_paise: it.cgst_paise !== undefined ? Number(it.cgst_paise) : undefined,
+            sgst_paise: it.sgst_paise !== undefined ? Number(it.sgst_paise) : undefined,
+            igst_paise: it.igst_paise !== undefined ? Number(it.igst_paise) : undefined,
+            tax_paise: it.tax_paise !== undefined ? Number(it.tax_paise) : undefined,
+            total_paise: it.total_paise !== undefined ? Number(it.total_paise) : undefined
           }))
         : undefined;
 
@@ -189,6 +197,7 @@ class ShopCache {
         shop_id: this.shopId!,
         transaction_id: r.bill_id,
         party_id: r.party_id,
+        return_no: r.return_no ?? null,
         amount_paise: total,
         amount_rupees: total / 100,
         taxable_paise: taxable ?? total,

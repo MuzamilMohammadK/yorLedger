@@ -148,7 +148,7 @@ export const SalesLedgerTable: React.FC<SalesLedgerTableProps> = ({ report, load
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50/80 text-slate-500 font-semibold border-b border-slate-100 uppercase tracking-wider text-sm">
               <tr>
-                <th className="py-3 px-4">Date / Bill #</th>
+                <th className="py-3 px-4">Date / Invoice #</th>
                 <th className="py-3 px-4">Customer & GSTIN</th>
                 <th className="py-3 px-4">Jurisdiction</th>
                 <th className="py-3 px-4 text-right">Taxable Val</th>
@@ -308,7 +308,7 @@ export const SalesLedgerTable: React.FC<SalesLedgerTableProps> = ({ report, load
               <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-100 text-xs uppercase">
                 <tr>
                   <th className="py-3 px-4">Return Date</th>
-                  <th className="py-3 px-4">Bill No.</th>
+                  <th className="py-3 px-4">Invoice No.</th>
                   <th className="py-3 px-4">Customer</th>
                   <th className="py-3 px-4">Reason</th>
                   <th className="py-3 px-4 text-right">Goods Value</th>

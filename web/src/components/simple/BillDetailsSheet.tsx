@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MessageCircle, Undo2, Trash2, AlertTriangle, FileText, Share2, BookOpen, Pencil } from 'lucide-react';
-import { formatPaiseToINR, getStateByCode, Transaction } from '@yorbalance/shared';
+import { MessageCircle, Undo2, Trash2, AlertTriangle, FileText, Share2, BookOpen, Pencil, Link2, RefreshCw, Ban } from 'lucide-react';
+import { buildInvoiceReturnLines, computeInvoiceBalanceLine, formatPaiseToINR, getStateByCode, Transaction } from '@yorbalance/shared';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n';
 import { api } from '../../lib/api';
@@ -9,6 +9,8 @@ import { cache } from '../../lib/data/cache';
 import { todayIST } from '../../lib/data/util';
 import { billMessage, openWhatsApp } from '../../lib/whatsapp';
 import { openBillPdf, shareBillPdf } from '../../lib/pdf';
+import type { PdfFallbackState } from '../../lib/openPdf';
+import { PdfFallbackBar } from '../ui/PdfFallbackBar';
 import { Sheet } from '../ui/Sheet';
 import { StatusBadge } from '../ui/StatusBadge';
 import { AddReturnModal } from '../history/AddReturnModal';
@@ -34,6 +36,8 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
   const [lead, setLead] = useState<number>(raw?.remind_lead_days ?? 3);
   const [notes, setNotes] = useState<string>(raw?.notes ?? '');
   const [error, setError] = useState<string | null>(null);
+  const [pdfStatus, setPdfStatus] = useState<string | null>(null);
+  const [pdfFallback, setPdfFallback] = useState<PdfFallbackState | null>(null);
   const rs = (p: number) => formatPaiseToINR(p, true);
   const party = cache.rawParty(bill.party_id);
   const returnedQty: Record<string, number> = raw?.returned_qty ?? {};
@@ -146,16 +150,19 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
             {row(t('bill_total'), rs(bill.grand_total_paise), true)}
             {retTotal > 0 ? (
               <div className="pt-1.5 pb-1 border-y border-slate-100 space-y-1">
-                {row('Less: Returned goods', `− ${rs(retGoodsTotal)}`)}
-                {(pct > 0 || retTaxTotal > 0) && (
-                  isInter
-                    ? row(`Less: GST on returns (IGST ${pct}%)`, `− ${rs(retIgstTotal)}`)
-                    : <>
-                        {row(`Less: CGST on returns (${pct / 2}%)`, `− ${rs(retCgstTotal)}`)}
-                        {row(`Less: SGST on returns (${pct / 2}%)`, `− ${rs(retSgstTotal)}`)}
-                      </>
-                )}
-                {row('Total returned', `− ${rs(retTotal)}`)}
+                {buildInvoiceReturnLines({
+                  returns: billReturns,
+                  returnTotalPaise: retTotal,
+                  grandTotalPaise: bill.grand_total_paise,
+                  subtotalPaise: bill.subtotal_paise,
+                  isInterState: isInter,
+                  gstPctLabel: String(pct),
+                  formatDateFn: fmtDate
+                }).map((rr, idx) => (
+                  <React.Fragment key={idx}>
+                    {row(rr.label, `− ${rs(Math.abs(rr.amountPaise))}`)}
+                  </React.Fragment>
+                ))}
                 {row('Net bill value', rs(netBillValue), true)}
                 <p className="text-xs text-slate-500 text-right">
                   Net taxable value {rs(netTaxable)} · Net GST {rs(netGst)}
@@ -165,8 +172,17 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
               row(t('returned'), `− ${rs(0)}`)
             )}
             {row(t('paid'), `− ${rs(bill.paid_paise)}`)}
-            {row(t('remaining'), rs(bill.pending_paise), true)}
-            {credit > 0 && row(t('credit'), rs(credit))}
+            {(() => {
+              const bal = computeInvoiceBalanceLine({
+                grandTotalPaise: bill.grand_total_paise,
+                returnTotalPaise: retTotal,
+                paidPaise: bill.paid_paise,
+                kind: bill.type
+              });
+              return bal.isRefundCredit
+                ? row(bal.label, <span className="text-indigo-700 font-bold">{rs(bal.amountPaise)}</span>, true)
+                : row(t('remaining'), rs(bill.pending_paise), true);
+            })()}
             {raw?.remind_on && row(t('reminder'), `${fmtDate(raw.remind_on)} · ${raw.remind_lead_days ? t('days_before', { n: raw.remind_lead_days }) : t('on_the_day')}`)}
             {raw?.notes && row(t('notes'), raw.notes)}
             <p className="pt-1 text-sm text-slate-500">{t('created_on', { date: fmt(bill.created_at) })} · {t('updated_on', { date: fmt(bill.updated_at) })}</p>
@@ -265,8 +281,9 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
                 {incoming ? t('got_money') : t('gave_money')}
               </button>
             )}
+            {pdfFallback && <PdfFallbackBar fallback={pdfFallback} />}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <button onClick={() => shop && act(() => openBillPdf(shop, bill))} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><FileText className="w-5 h-5" /> {t('view_pdf')}</button>
+              <button onClick={() => shop && act(() => openBillPdf(shop, bill, { onStatus: setPdfStatus, onFallback: setPdfFallback, onError: setError }))} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><FileText className="w-5 h-5" /> {pdfStatus ? 'Preparing…' : t('view_pdf')}</button>
               <button onClick={() => shop && act(() => shareBillPdf(shop, bill))} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><Share2 className="w-5 h-5" /> {t('share')}</button>
               {party?.phone && (
                 <button onClick={() => openWhatsApp(party.phone, billMessage(shop?.name ?? '', bill))} className="h-12 rounded-xl bg-[#25D366] text-white text-base font-bold flex items-center justify-center gap-2"><MessageCircle className="w-5 h-5" /> {t('whatsapp')}</button>
@@ -276,6 +293,41 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
               )}
               <button onClick={() => { onClose(); navigate(`/ledger?party=${bill.party_id}`); }} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><BookOpen className="w-5 h-5" /> {t('open_ledger')}</button>
               <button onClick={() => setEditing(true)} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><Pencil className="w-5 h-5" /> {t('edit')}</button>
+            </div>
+            {/* Owner public QR / link controls */}
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase text-slate-500">Public invoice link</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => act(async () => {
+                    const url = await api.ensureInvoiceLink(bill.id);
+                    await navigator.clipboard?.writeText(url);
+                  })}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 inline-flex items-center gap-1"
+                >
+                  <Link2 className="w-3.5 h-3.5" /> Copy link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => act(async () => {
+                    const url = await api.regenerateInvoiceLink(bill.id);
+                    await navigator.clipboard?.writeText(url);
+                  })}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 inline-flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Regenerate link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => act(async () => {
+                    await api.disableInvoiceLink(bill.id);
+                  })}
+                  className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white text-xs font-semibold text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1"
+                >
+                  <Ban className="w-3.5 h-3.5" /> Disable link
+                </button>
+              </div>
             </div>
             {!moneyMoved && (confirmDelete ? (
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 space-y-2">

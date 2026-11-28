@@ -11,6 +11,23 @@
   font-variant-numeric: tabular-nums lining-nums;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Prevent iOS Safari auto-zoom on input focus without altering desktop typography */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 
 /* ------------------------------------------------------------------
    §12.8 Dark theme. The UI uses a small palette of utility classes, so

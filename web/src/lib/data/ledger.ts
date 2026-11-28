@@ -388,9 +388,52 @@ export async function recordReturn(shopId: string, p: ReturnPayload) {
     }
     const returned_total = bill.returned_total + calc.totalReduction;
     const amount_due = bill.grand_total - bill.paid_total - returned_total;
+    const prefix = bill.kind === 'PURCHASE' ? 'PR' : bill.kind === 'JOB_WORK' ? 'JW' : 'SR';
+    const dM = /^(\d{4})-(\d{2})/.exec(p.returned_on || '');
+    const rYear = dM ? Number(dM[1]) : new Date().getFullYear();
+    const rMonth = dM ? Number(dM[2]) : new Date().getMonth() + 1;
+    const fyStart = rMonth >= 4 ? rYear : rYear - 1;
+    const fy = `${fyStart}-${String((fyStart + 1) % 100).padStart(2, '0')}`;
+    const seriesRef = ref(shopId, 'return_series', `${fy}_${prefix}`);
+    const seriesSnap = await tx.get(seriesRef);
+    const nextSeq = (seriesSnap.exists() ? Number(seriesSnap.data()?.last_seq ?? 0) : 0) + 1;
+    const returnNo = `${prefix}/${fy}/${String(nextSeq).padStart(4, '0')}`;
+    tx.set(seriesRef, { fy, prefix, last_seq: nextSeq, updated_at: serverTimestamp() }, { merge: true });
+
+    const activeLines = p.lines.filter(l => l.qty > 0);
+    const totalLineTaxable = activeLines.reduce((s, l) => s + l.qty * Number(bill.items[l.index]?.rate ?? 0), 0);
+    const totalReturnTax = calc.cgst + calc.sgst + calc.igst;
+    let allocatedTax = 0;
+    const lineItems = activeLines.map((l, idx) => {
+      const src = bill.items[l.index];
+      const ratePaise = Number(src?.rate ?? 0);
+      const taxablePaise = l.qty * ratePaise;
+      const lineTax = idx === activeLines.length - 1
+        ? Math.max(0, totalReturnTax - allocatedTax)
+        : (totalLineTaxable > 0 ? Math.round((totalReturnTax * taxablePaise) / totalLineTaxable) : 0);
+      allocatedTax += lineTax;
+      const igstPaise = bill.tax_mode === 'INTER' ? lineTax : 0;
+      const sgstPaise = bill.tax_mode === 'INTER' ? 0 : Math.floor(lineTax / 2);
+      const cgstPaise = bill.tax_mode === 'INTER' ? 0 : lineTax - sgstPaise;
+      return {
+        index: l.index,
+        name: src.name,
+        qty: l.qty,
+        rate_paise: ratePaise,
+        hsn_code: src?.hsn_code ?? null,
+        gst_rate_bp: Number(bill.gst_bp ?? 0),
+        taxable_paise: taxablePaise,
+        cgst_paise: cgstPaise,
+        sgst_paise: sgstPaise,
+        igst_paise: igstPaise,
+        tax_paise: lineTax,
+        total_paise: taxablePaise + lineTax
+      };
+    });
+
     tx.set(retRef, {
-      bill_id: p.bill_id, party_id: bill.party_id, returned_on: p.returned_on, reason: p.reason?.trim() || null,
-      items: p.lines.filter(l => l.qty > 0).map(l => ({ index: l.index, name: bill.items[l.index].name, qty: l.qty })),
+      bill_id: p.bill_id, party_id: bill.party_id, return_no: returnNo, returned_on: p.returned_on, reason: p.reason?.trim() || null,
+      items: lineItems,
       taxable_reduction: calc.taxableReduction, cgst: calc.cgst, sgst: calc.sgst, igst: calc.igst,
       total_reduction: calc.totalReduction, created_at: serverTimestamp()
     });
@@ -434,7 +477,11 @@ export async function recordReturn(shopId: string, p: ReturnPayload) {
 
 export const DEFAULT_INVOICE: InvoiceSettings = {
   invoice_prefix: '', suggested_next_number: 1, date_format: 'DD/MM/YYYY', show_logo: true, show_gstin: true,
-  show_tax_breakdown: true, invoice_footer: 'Thank you for your business.', terms_and_conditions: ''
+  show_tax_breakdown: true, invoice_footer: 'Thank you for your business.', terms_and_conditions: '',
+  watermark_enabled: false, watermark_url: null, watermark_data_url: null, watermark_opacity: 0.10,
+  watermark_size: 'MEDIUM', watermark_position: 'CENTER', watermark_version: 1,
+  signature_enabled: false, signature_url: null, signature_data_url: null, signature_name: null, signature_designation: null,
+  qr_enabled: true, qr_expiry_days: null, show_returns_on_pdf: true, show_payments_on_pdf: true
 };
 export const DEFAULT_NOTIFICATIONS: NotificationSettings = {
   push_notifications: true, in_app_notifications: true, due_reminders: true,

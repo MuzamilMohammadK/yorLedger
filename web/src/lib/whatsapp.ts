@@ -29,7 +29,7 @@ export function reminderMessage(shopName: string, partyName: string, tx: Transac
   return [
     `Namaste ${partyName},`,
     `This is a reminder from *${shopName}*.`,
-    `Bill No. ${tx.invoice_number} dated ${tx.invoice_date} has *${rs(tx.pending_paise)}* pending.`,
+    `Invoice No. ${tx.invoice_number} dated ${tx.invoice_date} has *${rs(tx.pending_paise)}* pending.`,
     'Please arrange the payment. Thank you.'
   ].join('\n');
 }

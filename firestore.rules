@@ -299,6 +299,17 @@ service cloud.firestore {
       match /weaverPayments/{id} {
         allow read, write: if approvedOwner(shopId);
       }
+      match /return_series/{id} {
+        allow read: if approvedOwner(shopId);
+        allow write: if approvedOwner(shopId)
+          && request.resource.data.last_seq is int
+          && request.resource.data.last_seq >= 0;
+      }
+    }
+
+    // Invoice public links are managed strictly by Cloud Functions (hashed tokens).
+    match /invoice_links/{id} {
+      allow read, write: if false;
     }
 
     // ---------- Admin Portal Collections ----------
@@ -333,12 +344,21 @@ service cloud.firestore {
       allow write: if isSupportOrAbove();
     }
     match /systemErrors/{id} {
-      allow create: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['message', 'code', 'screen', 'shop_id', 'uid', 'count', 'first_seen', 'last_seen', 'shops_affected'])
+        && request.resource.data.message is string
+        && request.resource.data.message.size() <= 1000
+        && (!('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid);
       allow read: if isAdmin();
       allow update, delete: if false;
     }
     match /feedback/{id} {
-      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'shop_id', 'shop_name', 'category', 'message', 'status', 'created_at'])
+        && request.resource.data.message is string
+        && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 2000;
       allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow update: if isSupportOrAbove() && onlyChanges(['status', 'updated_by', 'updated_at']);
       allow delete: if false;

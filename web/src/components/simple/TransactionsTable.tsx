@@ -64,7 +64,7 @@ export const TransactionsTable: React.FC<{
       ref={scrollRef}
       className={
         fillHeight
-          ? 'flex-1 min-h-0 w-full overflow-auto pb-4 rounded-2xl border border-slate-200 bg-white'
+          ? 'md:flex-1 md:min-h-0 w-full overflow-x-auto md:overflow-auto pb-4 rounded-2xl border border-slate-200 bg-white'
           : 'w-full overflow-x-auto max-h-[75vh] overflow-y-auto pb-4 rounded-2xl border border-slate-200 bg-white'
       }
       data-no-swipe
@@ -211,7 +211,7 @@ export const TransactionsTable: React.FC<{
                                 <Receipt className="w-3.5 h-3.5 text-indigo-600" />
                                 Payments ({sortedPayments.length})
                               </p>
-                              <span className="text-xs font-mono text-slate-500">Bill #{r.invoice_number}</span>
+                              <span className="text-xs font-mono text-slate-500">Invoice #{r.invoice_number}</span>
                             </div>
                             <div className="divide-y divide-slate-100 text-xs">
                               {sortedPayments.map((p, idx) => {

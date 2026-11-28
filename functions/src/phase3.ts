@@ -204,9 +204,40 @@ export const adminSaveSettings = onCall({ cors: true }, async request => {
   };
 
   const batch = db.batch();
-  if (limits) batch.set(db.doc('adminSettings/limits'), { ...limits, updated_at: FieldValue.serverTimestamp() }, { merge: true });
-  if (alerts) batch.set(db.doc('adminSettings/alerts'), { ...alerts, updated_at: FieldValue.serverTimestamp() }, { merge: true });
-  if (security) batch.set(db.doc('adminSettings/security'), { ...security, updated_at: FieldValue.serverTimestamp() }, { merge: true });
+  if (limits && typeof limits === 'object') {
+    const cleanLimits: Record<string, unknown> = { updated_at: FieldValue.serverTimestamp() };
+    for (const k of ['daily_reads_limit', 'daily_writes_limit', 'storage_limit_mb', 'db_limit_mb', 'warning_threshold_pct'] as const) {
+      if (typeof limits[k] === 'number' && Number.isFinite(limits[k]) && (limits[k] as number) >= 0) {
+        cleanLimits[k] = limits[k];
+      }
+    }
+    batch.set(db.doc('adminSettings/limits'), cleanLimits, { merge: true });
+  }
+  if (alerts && typeof alerts === 'object') {
+    const cleanAlerts: Record<string, unknown> = { updated_at: FieldValue.serverTimestamp() };
+    if (typeof alerts.super_admin_email === 'string') cleanAlerts.super_admin_email = alerts.super_admin_email.trim().slice(0, 120);
+    if (typeof alerts.whatsapp_number === 'string') cleanAlerts.whatsapp_number = alerts.whatsapp_number.trim().slice(0, 20);
+    if (typeof alerts.whatsapp_webhook_url === 'string') {
+      const u = alerts.whatsapp_webhook_url.trim().slice(0, 300);
+      if (!u || u.startsWith('https://')) cleanAlerts.whatsapp_webhook_url = u;
+    }
+    if (typeof alerts.pending_hours_threshold === 'number' && Number.isFinite(alerts.pending_hours_threshold)) {
+      cleanAlerts.pending_hours_threshold = Math.max(1, Math.min(720, alerts.pending_hours_threshold));
+    }
+    if (typeof alerts.quota_warning_pct === 'number' && Number.isFinite(alerts.quota_warning_pct)) {
+      cleanAlerts.quota_warning_pct = Math.max(10, Math.min(100, alerts.quota_warning_pct));
+    }
+    if (typeof alerts.notify_on_service_down === 'boolean') cleanAlerts.notify_on_service_down = alerts.notify_on_service_down;
+    if (typeof alerts.notify_on_backup_fail === 'boolean') cleanAlerts.notify_on_backup_fail = alerts.notify_on_backup_fail;
+    batch.set(db.doc('adminSettings/alerts'), cleanAlerts, { merge: true });
+  }
+  if (security && typeof security === 'object') {
+    const cleanSec: Record<string, unknown> = { updated_at: FieldValue.serverTimestamp() };
+    if (typeof security.require_2step_for_admins === 'boolean') {
+      cleanSec.require_2step_for_admins = security.require_2step_for_admins;
+    }
+    batch.set(db.doc('adminSettings/security'), cleanSec, { merge: true });
+  }
   await batch.commit();
 
   await writeAdminAudit({

@@ -257,3 +257,26 @@ test('normal users cannot read or write admin collections; admins cannot read sh
   // Viewer admin cannot approve or reject shops
   await assertFails(viewerDb.doc('shops/sP').update({ status: 'APPROVED', verified_by: 'v', verified_at: now, updated_at: now }));
 });
+
+// ---------------- security hardening: systemErrors, feedback, return_series, invoice_links ----------------
+
+test('systemErrors and feedback enforce schema, uid, and size bounds', async () => {
+  const db = as(A);
+  await assertSucceeds(db.doc('systemErrors/e1').set({ message: 'Network timeout', code: 'NET', uid: A }));
+  await assertFails(db.doc('systemErrors/e2').set({ message: 'x'.repeat(1001), uid: A }));
+  await assertFails(db.doc('systemErrors/e3').set({ message: 'ok', extra_junk: true, uid: A }));
+  await assertFails(db.doc('systemErrors/e4').set({ message: 'spoof', uid: B }));
+
+  await assertSucceeds(db.doc('feedback/f1').set({ uid: A, message: 'Great app!', status: 'NEW' }));
+  await assertFails(db.doc('feedback/f2').set({ uid: A, message: '' }));
+  await assertFails(db.doc('feedback/f3').set({ uid: A, message: 'x'.repeat(2001) }));
+  await assertFails(db.doc('feedback/f4').set({ uid: B, message: 'spoof' }));
+});
+
+test('return_series enforces non-negative integer last_seq; invoice_links is server-only', async () => {
+  const db = as(A);
+  await assertSucceeds(db.doc('shops/sA/return_series/2026-27_SR').set({ last_seq: 1 }));
+  await assertFails(db.doc('shops/sA/return_series/2026-27_SR').set({ last_seq: -1 }));
+  await assertFails(db.doc('invoice_links/l1').get());
+  await assertFails(db.doc('invoice_links/l1').set({ status: 'ACTIVE' }));
+});

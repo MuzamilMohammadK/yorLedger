@@ -195,6 +195,14 @@ export interface ReturnItemSummary {
   name: string;
   qty: number;
   rate_paise?: number;
+  hsn_code?: string | null;
+  gst_rate_bp?: number;
+  taxable_paise?: number;
+  cgst_paise?: number;
+  sgst_paise?: number;
+  igst_paise?: number;
+  tax_paise?: number;
+  total_paise?: number;
 }
 
 export interface ReturnRecord {
@@ -202,6 +210,7 @@ export interface ReturnRecord {
   shop_id: string;
   transaction_id: string;
   party_id: string;
+  return_no?: string | null;
   amount_paise: number;
   amount_rupees: number;
   taxable_paise?: number;
@@ -575,6 +584,9 @@ export interface GSTDashboardData {
 }
 
 // Settings Models
+export type WatermarkSize = 'SMALL' | 'MEDIUM' | 'LARGE';
+export type WatermarkPosition = 'CENTER' | 'DIAGONAL' | 'BOTTOM_RIGHT';
+
 export interface InvoiceSettings {
   invoice_prefix: string;
   suggested_next_number: number;
@@ -586,6 +598,36 @@ export interface InvoiceSettings {
   terms_and_conditions: string;
   /** Small compressed JPEG/PNG data URL printed on bills when show_logo is on. */
   logo_data_url?: string | null;
+  watermark_enabled?: boolean;
+  watermark_url?: string | null;
+  watermark_data_url?: string | null;
+  watermark_opacity?: number; // 0.05 to 0.30, default 0.10
+  watermark_size?: WatermarkSize;
+  watermark_position?: WatermarkPosition;
+  watermark_version?: number;
+  signature_enabled?: boolean;
+  signature_url?: string | null;
+  signature_data_url?: string | null;
+  signature_name?: string | null;
+  signature_designation?: string | null;
+  qr_enabled?: boolean;
+  qr_expiry_days?: number | null; // null = Never, 90, 365
+  show_returns_on_pdf?: boolean;
+  show_payments_on_pdf?: boolean;
+}
+
+export type InvoiceLinkStatus = 'ACTIVE' | 'DISABLED' | 'EXPIRED';
+
+export interface InvoiceLink {
+  id: string;
+  shop_id: string;
+  bill_id: string;
+  token_hash: string;
+  status: InvoiceLinkStatus;
+  expires_at?: string | null;
+  open_count: number;
+  first_opened_at?: string | null;
+  created_at: string;
 }
 
 export interface NotificationSettings {

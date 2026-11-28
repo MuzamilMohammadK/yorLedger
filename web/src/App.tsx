@@ -20,6 +20,8 @@ import { DuesPage } from './pages/DuesPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StockPage } from './pages/StockPage';
+import { PublicInvoicePage } from './pages/PublicInvoicePage';
+import { InvoiceDesignerPage } from './pages/InvoiceDesignerPage';
 
 /** §12.8 default landing page preference. */
 const LandingRedirect: React.FC = () => <Navigate to={useI18n().landing} replace />;
@@ -32,7 +34,8 @@ export const App: React.FC = () => {
           <Navbar />
           <main className="flex-1">
             <Routes>
-              {/* Public Auth Routes */}
+              {/* Public Auth & Public Invoice Routes */}
+              <Route path="/i/:token" element={<PublicInvoicePage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register-shop" element={<RegisterShopPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -55,6 +58,7 @@ export const App: React.FC = () => {
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/reports" element={<AnalyticsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/settings/invoice-designer" element={<InvoiceDesignerPage />} />
                 <Route path="/" element={<LandingRedirect />} />
               </Route>
 

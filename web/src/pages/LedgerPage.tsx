@@ -135,7 +135,7 @@ export const LedgerPage: React.FC = () => {
 
   const billView = (kinds: ('SALE' | 'PURCHASE' | 'JOB_WORK')[], title: string) => (
     <div className="space-y-4">
-      <div className="rounded-2xl bg-white border border-slate-200 p-6 [container-type:inline-size]">
+      <div className="rounded-2xl bg-white border border-slate-200 p-3 sm:p-6 [container-type:inline-size]">
         <BillForm key={kinds.join()} parties={parties} kinds={kinds} partyId={partyId} onPartyChange={setParty}
           onScan={shell.openScan} onNewParty={onNewParty} />
       </div>
@@ -147,9 +147,9 @@ export const LedgerPage: React.FC = () => {
   );
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
+    <div className="md:flex-1 md:min-h-0 flex flex-col gap-3 md:overflow-hidden">
       <h1 className="shrink-0 text-2xl font-bold text-slate-900">{t('nav_ledger')}</h1>
-      <div className="flex-1 min-h-0 overflow-y-auto pb-4">
+      <div className="md:flex-1 md:min-h-0 md:overflow-y-auto pb-6">
         <CircularPager
           index={index}
           onIndexChange={setIndex}

@@ -1,0 +1,8 @@
+-- Migration 014: Invoice watermark settings on shop_settings
+ALTER TABLE shop_settings
+  ADD COLUMN IF NOT EXISTS watermark_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS watermark_url TEXT NULL,
+  ADD COLUMN IF NOT EXISTS watermark_opacity NUMERIC(4, 2) NOT NULL DEFAULT 0.10,
+  ADD COLUMN IF NOT EXISTS watermark_size TEXT NOT NULL DEFAULT 'MEDIUM',
+  ADD COLUMN IF NOT EXISTS watermark_position TEXT NOT NULL DEFAULT 'CENTER',
+  ADD COLUMN IF NOT EXISTS watermark_version INTEGER NOT NULL DEFAULT 1;

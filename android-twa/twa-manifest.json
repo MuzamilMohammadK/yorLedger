@@ -1,0 +1,59 @@
+{
+  "packageId": "com.yorledger.app",
+  "host": "yorledger-fbb71.web.app",
+  "name": "YorLedger",
+  "launcherName": "YorLedger",
+  "display": "standalone",
+  "themeColor": "#4338CA",
+  "themeColorDark": "#0B1220",
+  "navigationColor": "#F8FAFC",
+  "navigationColorDark": "#0B1220",
+  "navigationDividerColor": "#E2E8F0",
+  "navigationDividerColorDark": "#1E293B",
+  "backgroundColor": "#F8FAFC",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://yorledger-fbb71.web.app/icon-512.png",
+  "maskableIconUrl": "https://yorledger-fbb71.web.app/icon-512-maskable.png",
+  "monochromeIconUrl": "",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./keystore/yorledger-upload.jks",
+    "alias": "yorledger-upload"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "New bill",
+      "shortName": "New bill",
+      "url": "/#/ledger",
+      "clickableUrl": "https://yorledger-fbb71.web.app/#/ledger"
+    },
+    {
+      "name": "Dues",
+      "shortName": "Dues",
+      "url": "/#/dues",
+      "clickableUrl": "https://yorledger-fbb71.web.app/#/dues"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://yorledger-fbb71.web.app/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://yorledger-fbb71.web.app/",
+  "minSdkVersion": 23,
+  "orientation": "default",
+  "fingerprints": [],
+  "additionalTrustedOrigins": [
+    "https://yorledger-fbb71.firebaseapp.com"
+  ],
+  "retainedBundles": [],
+  "appVersion": "1.0.0"
+}

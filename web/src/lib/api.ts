@@ -15,7 +15,7 @@ import {
   allocatePolishPayments
 } from '@yorbalance/shared';
 import { collection, getDocs, limit as firestoreLimit, orderBy, query } from 'firebase/firestore';
-import { db } from './firebase';
+import { auth, db } from './firebase';
 import { cache } from './data/cache';
 import { compute } from './data/compute';
 import * as session from './data/session';
@@ -95,6 +95,18 @@ function reportBills(): ReportBill[] {
 async function report<T>(fn: (bills: ReportBill[], f: ReportFilterOptions, today: string) => T, options?: ReportFilterOptions) {
   const shop = await shopReady();
   return { shop_id: shop.id, shop_name: shop.name, gstin: shop.gstin, report: fn(reportBills(), options ?? {}, todayIST()) };
+}
+
+export function getPublicAppOrigin(): string {
+  const configured = (import.meta.env.VITE_PUBLIC_APP_ORIGIN as string | undefined)?.trim();
+  if (configured) return configured.replace(/\/+$/, '');
+  if (typeof window !== 'undefined') {
+    const { hostname, origin } = window.location;
+    if (hostname !== 'localhost' && hostname !== '127.0.0.1' && origin.startsWith('https://')) {
+      return origin;
+    }
+  }
+  return 'https://yorledger-fbb71.web.app';
 }
 
 export const api = {
@@ -302,6 +314,249 @@ export const api = {
     const s = await shopReady();
     settingsCache = await ledger.saveSettings(s.id, 'invoice', payload);
     return { message: 'Saved', invoice_settings: settingsCache.invoice_settings };
+  },
+  uploadWatermark: async (file: File) => {
+    const s = await shopReady();
+    const allowed = ['image/png', 'image/jpeg', 'image/jpg', 'image/svg+xml'];
+    if (!allowed.includes(file.type.toLowerCase())) {
+      throw new AppError('Only PNG, JPG, or SVG logos are allowed', 'VALIDATION_ERROR');
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      throw new AppError('Logo must be 2 MB or smaller', 'VALIDATION_ERROR');
+    }
+
+    // Downscale to max 600px PNG data URL (preserving aspect ratio) so PDFs stay small & work offline
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image file'));
+        img.onload = () => {
+          const maxDim = 600;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+          const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return resolve(String(reader.result));
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/png'));
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+
+    let watermarkUrl: string | null = null;
+    const isLocalDev = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && import.meta.env.VITE_USE_EMULATORS !== 'true';
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
+      const fnUrl = import.meta.env.VITE_USE_EMULATORS === 'true'
+        ? `http://127.0.0.1:5001/${projectId}/us-central1/settingsWatermark`
+        : `https://us-central1-${projectId}.cloudfunctions.net/settingsWatermark`;
+      if (!isLocalDev && token && projectId) {
+        const res = await fetch(fnUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            data_url: dataUrl,
+            content_type: 'image/png',
+            file_name: file.name
+          })
+        });
+        if (res.ok) {
+          const json = await res.json();
+          watermarkUrl = json.watermark_url ?? dataUrl;
+        } else {
+          watermarkUrl = dataUrl;
+        }
+      } else {
+        watermarkUrl = dataUrl;
+      }
+    } catch {
+      // Cloud Function / Storage bucket may be unavailable on Spark; downscaled data URL still works safely
+      watermarkUrl = dataUrl;
+    }
+
+    const cur = settingsCache?.invoice_settings?.watermark_version ?? 0;
+    settingsCache = await ledger.saveSettings(s.id, 'invoice', {
+      watermark_url: watermarkUrl,
+      watermark_data_url: dataUrl,
+      watermark_version: cur + 1
+    });
+    return { invoice_settings: settingsCache.invoice_settings };
+  },
+  removeWatermark: async () => {
+    const s = await shopReady();
+    settingsCache = await ledger.saveSettings(s.id, 'invoice', {
+      watermark_enabled: false,
+      watermark_url: null,
+      watermark_data_url: null
+    });
+    return { invoice_settings: settingsCache.invoice_settings };
+  },
+  uploadSignature: async (file: File | Blob, fileName = 'signature.png') => {
+    const s = await shopReady();
+    const maxBytes = 1 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      throw new AppError('Signature image must be 1 MB or smaller', 'VALIDATION_ERROR');
+    }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read signature'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image file'));
+        img.onload = () => {
+          const maxDim = 600;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+          const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return resolve(String(reader.result));
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/png'));
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+
+    let sigUrl: string | null = null;
+    const isLocalDev = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && import.meta.env.VITE_USE_EMULATORS !== 'true';
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
+      const fnUrl = import.meta.env.VITE_USE_EMULATORS === 'true'
+        ? `http://127.0.0.1:5001/${projectId}/us-central1/settingsSignature`
+        : `https://us-central1-${projectId}.cloudfunctions.net/settingsSignature`;
+      if (!isLocalDev && token && projectId) {
+        const res = await fetch(fnUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ data_url: dataUrl, content_type: 'image/png', file_name: fileName })
+        });
+        if (res.ok) {
+          const json = await res.json();
+          sigUrl = json.signature_url ?? dataUrl;
+        }
+      }
+    } catch { /* fallback to dataUrl */ }
+
+    settingsCache = await ledger.saveSettings(s.id, 'invoice', {
+      signature_enabled: true,
+      signature_url: sigUrl ?? dataUrl,
+      signature_data_url: dataUrl
+    });
+    return { invoice_settings: settingsCache.invoice_settings };
+  },
+  removeSignature: async () => {
+    const s = await shopReady();
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
+      const fnUrl = import.meta.env.VITE_USE_EMULATORS === 'true'
+        ? `http://127.0.0.1:5001/${projectId}/us-central1/settingsSignature`
+        : `https://us-central1-${projectId}.cloudfunctions.net/settingsSignature`;
+      if (token && projectId) {
+        await fetch(fnUrl, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      }
+    } catch { /* ignore */ }
+    settingsCache = await ledger.saveSettings(s.id, 'invoice', {
+      signature_enabled: false,
+      signature_url: null,
+      signature_data_url: null
+    });
+    return { invoice_settings: settingsCache.invoice_settings };
+  },
+  ensureInvoiceLink: async (billId: string): Promise<string> => {
+    const cachedKey = `yb_inv_link_${billId}`;
+    const existing = sessionStorage.getItem(cachedKey);
+    if (existing) return existing;
+    const isLocalDev = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && import.meta.env.VITE_USE_EMULATORS !== 'true';
+    const token = await auth.currentUser?.getIdToken();
+    const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
+    const fnUrl = import.meta.env.VITE_USE_EMULATORS === 'true'
+      ? `http://127.0.0.1:5001/${projectId}/us-central1/billLinkManage`
+      : `https://us-central1-${projectId}.cloudfunctions.net/billLinkManage`;
+    if (isLocalDev || !token || !projectId) {
+      return `${getPublicAppOrigin()}/i/${encodeURIComponent(billId)}`;
+    }
+    const res = await fetch(fnUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action: 'ensure', bill_id: billId })
+    });
+    if (!res.ok) throw new AppError('Could not generate invoice link', 'LINK_ERROR');
+    const json = await res.json();
+    const url = `${getPublicAppOrigin()}/i/${json.token}`;
+    sessionStorage.setItem(cachedKey, url);
+    return url;
+  },
+  regenerateInvoiceLink: async (billId: string): Promise<string> => {
+    const token = await auth.currentUser?.getIdToken();
+    const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
+    const fnUrl = import.meta.env.VITE_USE_EMULATORS === 'true'
+      ? `http://127.0.0.1:5001/${projectId}/us-central1/billLinkManage`
+      : `https://us-central1-${projectId}.cloudfunctions.net/billLinkManage`;
+    if (!token || !projectId) throw new AppError('Authentication required', 'UNAUTHENTICATED', undefined, 401);
+    const res = await fetch(fnUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action: 'regenerate', bill_id: billId })
+    });
+    if (!res.ok) throw new AppError('Failed to regenerate link', 'LINK_ERROR');
+    const json = await res.json();
+    const url = `${getPublicAppOrigin()}/i/${json.token}`;
+    sessionStorage.setItem(`yb_inv_link_${billId}`, url);
+    return url;
+  },
+  disableInvoiceLink: async (billId: string): Promise<void> => {
+    const token = await auth.currentUser?.getIdToken();
+    const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
+    const fnUrl = import.meta.env.VITE_USE_EMULATORS === 'true'
+      ? `http://127.0.0.1:5001/${projectId}/us-central1/billLinkManage`
+      : `https://us-central1-${projectId}.cloudfunctions.net/billLinkManage`;
+    if (!token || !projectId) throw new AppError('Authentication required', 'UNAUTHENTICATED', undefined, 401);
+    const res = await fetch(fnUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action: 'disable', bill_id: billId })
+    });
+    if (!res.ok) throw new AppError('Failed to disable link', 'LINK_ERROR');
+    sessionStorage.removeItem(`yb_inv_link_${billId}`);
+  },
+  fetchPublicInvoice: async (rawToken: string) => {
+    const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
+    const fnUrl = import.meta.env.VITE_USE_EMULATORS === 'true'
+      ? `http://127.0.0.1:5001/${projectId}/us-central1/publicInvoiceView`
+      : `https://us-central1-${projectId}.cloudfunctions.net/publicInvoiceView`;
+    const res = await fetch(`${fnUrl}?token=${encodeURIComponent(rawToken)}`);
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw Object.assign(new Error(json.error || 'Invoice link unavailable'), { status: res.status, linkStatus: json.status });
+    }
+    return json;
+  },
+  backfillReturnNumbers: async () => {
+    const token = await auth.currentUser?.getIdToken();
+    const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
+    const fnUrl = import.meta.env.VITE_USE_EMULATORS === 'true'
+      ? `http://127.0.0.1:5001/${projectId}/us-central1/backfillShopReturns`
+      : `https://us-central1-${projectId}.cloudfunctions.net/backfillShopReturns`;
+    if (!token || !projectId) return { updated: 0 };
+    const res = await fetch(fnUrl, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    return res.ok ? await res.json() : { updated: 0 };
   },
   updateNotificationSettings: async (payload: Partial<NotificationSettings>) => {
     const s = await shopReady();

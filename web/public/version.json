@@ -1,0 +1,26 @@
+{
+  "version": "1.5.0",
+  "buildDate": "2026-11-27",
+  "changelog": [
+    {
+      "version": "1.5.0",
+      "date": "2026-11-27",
+      "changes": [
+        "Return dates shown on invoice PDFs, History, and CSV exports",
+        "Overpaid bills display Refund / credit due instead of Rs. 0.00",
+        "Centered TAX INVOICE title with clean long shop name & address wrapping",
+        "Invoice logo watermark settings with opacity, size, position, and live preview",
+        "App update checker, update banner, and safe cache reload in Settings"
+      ]
+    },
+    {
+      "version": "1.4.0",
+      "date": "2026-11-26",
+      "changes": [
+        "Purchases tab & supplier-wise summary in Tally & HSN",
+        "Unified Finished Stock & Tally movement ledger",
+        "Row-level polishing payments and bulk polisher settlement"
+      ]
+    }
+  ]
+}

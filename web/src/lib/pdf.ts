@@ -1,12 +1,26 @@
 // Bill PDF, generated on the device (no server). Standard PDF fonts have no
 // rupee glyph, so amounts print as "Rs." to stay readable everywhere.
-import type { InvoiceSettings, Shop, Transaction } from '@yorbalance/shared';
+import QRCode from 'qrcode';
+import {
+  buildDetailedReturnRows,
+  computeHeaderGeometry,
+  computeInvoiceBalanceLine,
+  computeInvoiceStatusStamp,
+  computeSignatureBox,
+  computeWatermarkLayout,
+  getInvoiceTitle,
+  getMoneySectionHeading,
+  getReturnsSectionHeading,
+  type InvoiceSettings,
+  type Party,
+  type Shop,
+  type Transaction
+} from '@yorbalance/shared';
 import { cache } from './data/cache';
-import { isAndroidApp, isDesktopApp, shareFile } from './platform';
-import { api } from './api';
+import { isAndroidApp, shareFile } from './platform';
+import { openPdf, type PdfFallbackState } from './openPdf';
+import { api, getPublicAppOrigin } from './api';
 import { formatDate } from '../i18n';
-
-const TITLE: Record<string, string> = { SALE: 'TAX INVOICE', PURCHASE: 'PURCHASE BILL', JOB_WORK: 'JOB WORK BILL' };
 
 function money(paise: number): string {
   const neg = paise < 0;
@@ -22,270 +36,593 @@ const INVOICE_DATE_FORMATS = ['DD/MM/YYYY', 'DD-MMM-YYYY', 'YYYY-MM-DD'] as cons
 
 type Inv = InvoiceSettings | undefined;
 
-export async function buildBillPdf(shop: Shop, bill: Transaction): Promise<Blob> {
-  return buildBillsPdf(shop, [bill]);
+interface LoadedImage {
+  dataUrl: string;
+  width: number;
+  height: number;
 }
 
-/** §14.7 one, many or all bills in a single PDF (one bill per page). */
-export async function buildBillsPdf(shop: Shop, bills: Transaction[]): Promise<Blob> {
-  const { jsPDF } = await import('jspdf');
-  const inv = (await api.getShopSettings().catch(() => null))?.invoice_settings;
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  bills.forEach((b, i) => {
-    if (i) doc.addPage();
-    drawBill(doc, shop, b, inv);
+async function loadImageFromSrc(src: string | null | undefined, label: string): Promise<{ img: LoadedImage | null; warning?: string }> {
+  if (!src) return { img: null };
+  try {
+    const loaded = await new Promise<LoadedImage>((resolve, reject) => {
+      const im = new Image();
+      if (!src.startsWith('data:')) im.crossOrigin = 'anonymous';
+      im.onload = () => {
+        const w = im.naturalWidth || im.width || 200;
+        const h = im.naturalHeight || im.height || 200;
+        if (src.startsWith('data:image/png') || src.startsWith('data:image/jpeg')) {
+          resolve({ dataUrl: src, width: w, height: h });
+          return;
+        }
+        try {
+          const maxDim = 600;
+          const scale = Math.min(1, maxDim / Math.max(w, h));
+          const cw = Math.max(1, Math.round(w * scale));
+          const ch = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d');
+          ctx?.drawImage(im, 0, 0, cw, ch);
+          resolve({ dataUrl: canvas.toDataURL('image/png'), width: cw, height: ch });
+        } catch {
+          resolve({ dataUrl: src, width: w, height: h });
+        }
+      };
+      im.onerror = () => reject(new Error(`${label} failed to load`));
+      im.src = src;
+    });
+    return { img: loaded };
+  } catch {
+    return { img: null, warning: `${label} could not be loaded; PDF generated without it.` };
+  }
+}
+
+async function generateQrDataUrl(url: string): Promise<string | null> {
+  try {
+    return await QRCode.toDataURL(url, { width: 220, margin: 1, errorCorrectionLevel: 'M' });
+  } catch {
+    return null;
+  }
+}
+
+function paintWatermarkOnPage(doc: any, wm: LoadedImage | null, inv: Inv) {
+  if (!wm || !inv?.watermark_enabled) return;
+  const layout = computeWatermarkLayout({
+    imgWidth: wm.width,
+    imgHeight: wm.height,
+    size: inv.watermark_size ?? 'MEDIUM',
+    position: inv.watermark_position ?? 'CENTER',
+    opacity: inv.watermark_opacity ?? 0.1
   });
+  try {
+    doc.saveGraphicsState();
+    if (typeof doc.GState === 'function') {
+      doc.setGState(new doc.GState({ opacity: layout.opacity }));
+    }
+    doc.addImage(wm.dataUrl, 'PNG', layout.x, layout.y, layout.width, layout.height, undefined, 'FAST', layout.angle);
+    doc.restoreGraphicsState();
+  } catch {
+    try { doc.restoreGraphicsState(); } catch { /* ignore */ }
+  }
+}
+
+export interface BuildPdfOptions {
+  invoiceSettings?: InvoiceSettings;
+  party?: Party | null;
+  qrUrl?: string | null;
+  onWarning?: (msg: string) => void;
+}
+
+export async function buildBillPdf(
+  shop: Shop,
+  bill: Transaction,
+  onWarning?: (msg: string) => void,
+  options?: BuildPdfOptions
+): Promise<Blob> {
+  return buildBillsPdf(shop, [bill], onWarning, options);
+}
+
+/** §14.7 one, many or all bills in a single PDF (one or more pages per bill). */
+export async function buildBillsPdf(
+  shop: Shop,
+  bills: Transaction[],
+  onWarning?: (msg: string) => void,
+  options?: BuildPdfOptions
+): Promise<Blob> {
+  const { jsPDF } = await import('jspdf');
+  const inv = options?.invoiceSettings ?? (await api.getShopSettings().catch(() => null))?.invoice_settings;
+  const [{ img: wm, warning: wmWarn }, { img: sigImg, warning: sigWarn }] = await Promise.all([
+    inv?.watermark_enabled ? loadImageFromSrc(inv.watermark_data_url || inv.watermark_url, 'Watermark logo') : Promise.resolve({ img: null as LoadedImage | null, warning: undefined as string | undefined }),
+    inv?.signature_enabled ? loadImageFromSrc(inv.signature_data_url || inv.signature_url, 'Signature image') : Promise.resolve({ img: null as LoadedImage | null, warning: undefined as string | undefined })
+  ]);
+  const warn = wmWarn || sigWarn;
+  if (warn) {
+    console.warn(warn);
+    (options?.onWarning ?? onWarning)?.(warn);
+  }
+
+  const qrEnabled = inv?.qr_enabled ?? true;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const billPageRanges: Array<{ start: number; end: number }> = [];
+
+  for (let i = 0; i < bills.length; i++) {
+    const b = bills[i];
+    if (i > 0) doc.addPage();
+    const startPage = doc.getNumberOfPages();
+    let qrDataUrl: string | null = null;
+    if (qrEnabled) {
+      let targetUrl = options?.qrUrl ?? null;
+      if (!targetUrl && b.id && !b.id.startsWith('sample-')) {
+        try {
+          targetUrl = await api.ensureInvoiceLink(b.id);
+        } catch {
+          targetUrl = `${getPublicAppOrigin()}/i/${encodeURIComponent(b.id)}`;
+        }
+      }
+      if (targetUrl) {
+        qrDataUrl = await generateQrDataUrl(targetUrl);
+      }
+    }
+    drawBill(doc, shop, b, inv, wm, sigImg, qrDataUrl, options?.party);
+    const endPage = doc.getNumberOfPages();
+    billPageRanges.push({ start: startPage, end: endPage });
+  }
+
+  // Stamp "Page x of y" on every page (per-bill page numbering)
+  for (const range of billPageRanges) {
+    const total = range.end - range.start + 1;
+    for (let p = range.start; p <= range.end; p++) {
+      doc.setPage(p);
+      doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(120);
+      doc.text(`Page ${p - range.start + 1} of ${total}`, 196, 290, { align: 'right' });
+    }
+  }
+
   return doc.output('blob');
 }
 
-function drawBill(doc: any, shop: Shop, bill: Transaction, inv: Inv) {
+function drawBill(
+  doc: any,
+  shop: Shop,
+  bill: Transaction,
+  inv: Inv,
+  wm: LoadedImage | null = null,
+  sigImg: LoadedImage | null = null,
+  qrDataUrl: string | null = null,
+  partyOverride?: Party | null
+) {
+  const PAGE_BOTTOM = 276;
+  const addPageWithWatermark = () => {
+    doc.addPage();
+    paintWatermarkOnPage(doc, wm, inv);
+    doc.setTextColor(0);
+  };
+  paintWatermarkOnPage(doc, wm, inv);
   doc.setTextColor(0);
-  // §12.5 invoice settings: prefix, date format, logo, GSTIN, tax breakdown, footer, terms.
-  const fmt = INVOICE_DATE_FORMATS.includes(inv?.date_format as any) ? (inv!.date_format as typeof INVOICE_DATE_FORMATS[number]) : 'DD/MM/YYYY';
+
+  const fmt = INVOICE_DATE_FORMATS.includes(inv?.date_format as any)
+    ? (inv!.date_format as typeof INVOICE_DATE_FORMATS[number])
+    : 'DD/MM/YYYY';
   const dmy = (iso: string) => formatDate(iso, fmt);
   const showGstin = inv?.show_gstin ?? true;
-  // If bill.invoice_number already has prefix (or use bill.invoice_prefix / settings prefix for SALE only)
-  const billNo = bill.invoice_number.includes(bill.invoice_prefix ?? '') && bill.invoice_prefix
+  const invoiceNo = bill.invoice_number.includes(bill.invoice_prefix ?? '') && bill.invoice_prefix
     ? bill.invoice_number
     : `${bill.type === 'SALE' ? (bill.invoice_prefix ?? inv?.invoice_prefix ?? '') : (bill.invoice_prefix ?? '')}${bill.invoice_number}`;
-  const W = 210, L = 14, R = W - 14;
-  const party = cache.rawParty(bill.party_id);
-  let y = 16;
+  const hasLogo = Boolean(inv?.show_logo && inv.logo_data_url);
+  const geom = computeHeaderGeometry({ hasLogo });
+  const { L, R, titleX, titleY, contentStartY, logoSize, nameX } = geom;
+  const hasQr = Boolean((inv?.qr_enabled ?? true) && qrDataUrl);
+  const leftMaxWidth = hasQr ? Math.max(60, R - 62 - nameX) : geom.leftMaxWidth;
+  const party = partyOverride ?? cache.rawParty(bill.party_id);
 
-  // Header: our shop for a sale; for purchases the bill is our own record of it.
-  let nameX = L;
-  if (inv?.show_logo && inv.logo_data_url) {
+  // 1. Centered document title
+  const hasGst = bill.cgst_paise + bill.sgst_paise + bill.igst_paise > 0 || (bill.items?.[0]?.gst_rate_bp ?? 0) > 0;
+  const docTitle = getInvoiceTitle(bill.type, hasGst);
+  doc.setFont('helvetica', 'bold').setFontSize(13).setTextColor(15, 23, 42);
+  doc.text(docTitle, titleX, titleY, { align: 'center' });
+  doc.setTextColor(0);
+
+  // 2. Top-left shop block & Top-right QR + Invoice No / Date
+  let y = contentStartY;
+  if (hasLogo && inv?.logo_data_url) {
     try {
-      doc.addImage(inv.logo_data_url, L, 8, 16, 16);
-      nameX = L + 19;
-    } catch { /* unreadable logo: print without it */ }
+      doc.addImage(inv.logo_data_url, L, contentStartY - 4, logoSize, logoSize);
+    } catch { /* ignore unreadable logo */ }
   }
-  doc.setFont('helvetica', 'bold').setFontSize(16).text(shop.name, nameX, y);
-  doc.setFontSize(12).text(TITLE[bill.type] ?? 'BILL', R, y, { align: 'right' });
+  doc.setFont('helvetica', 'bold').setFontSize(14);
+  const shopNameLines: string[] = doc.splitTextToSize(shop.name || '', leftMaxWidth);
+  shopNameLines.forEach((line: string) => {
+    doc.text(line, nameX, y);
+    y += 5.5;
+  });
+
   doc.setFont('helvetica', 'normal').setFontSize(9);
-  y += 6;
-  doc.splitTextToSize(shop.address || '', 110).forEach((line: string) => { doc.text(line, nameX, y); y += 4.5; });
-  doc.text(showGstin ? `GSTIN: ${shop.gstin}   Ph: ${shop.phone}` : `Ph: ${shop.phone}`, nameX, y);
-  doc.text(`Bill No: ${billNo}`, R, 22, { align: 'right' });
-  doc.text(`Date: ${dmy(bill.invoice_date)}`, R, 27, { align: 'right' });
-  y += 7;
+  doc.splitTextToSize(shop.address || '', leftMaxWidth).forEach((line: string) => {
+    doc.text(line, nameX, y);
+    y += 4.3;
+  });
+  doc.text(showGstin && shop.gstin ? `GSTIN: ${shop.gstin}   Ph: ${shop.phone}` : `Ph: ${shop.phone}`, nameX, y);
+
+  let rightY = contentStartY;
+  if (hasQr && qrDataUrl) {
+    const qrSize = 22;
+    const qrX = R - qrSize;
+    const qrY = contentStartY - 3;
+    try {
+      doc.addImage(qrDataUrl, 'PNG', qrX, qrY, qrSize, qrSize);
+    } catch { /* ignore QR failure */ }
+    doc.setFont('helvetica', 'normal').setFontSize(6.8).setTextColor(90);
+    doc.text('Scan to view invoice', qrX + qrSize / 2, qrY + qrSize + 2.8, { align: 'center' });
+    doc.setTextColor(0);
+    rightY = qrY + qrSize + 7.5;
+  }
+  doc.setFont('helvetica', 'bold').setFontSize(9);
+  doc.text(`Invoice No: ${invoiceNo}`, R, rightY, { align: 'right' });
+  doc.setFont('helvetica', 'normal').setFontSize(9);
+  doc.text(`Date: ${dmy(bill.invoice_date)}`, R, rightY + 4.8, { align: 'right' });
+  rightY += 9;
+
+  y = Math.max(y + 5, hasLogo ? contentStartY + logoSize + 2 : contentStartY + 12, rightY + 2);
   doc.setDrawColor(180).line(L, y, R, y);
   y += 6;
 
-  // Party
+  // 3. Bill To block
   doc.setFont('helvetica', 'bold').setFontSize(10).text(bill.type === 'SALE' ? 'Bill To' : bill.type === 'PURCHASE' ? 'Supplier' : 'Customer', L, y);
   doc.setFont('helvetica', 'normal').setFontSize(10);
   y += 5;
   doc.text(bill.party_name, L, y);
   y += 4.5;
   doc.setFontSize(9);
-  if (party?.address) doc.splitTextToSize(String(party.address), 120).forEach((line: string) => { doc.text(line, L, y); y += 4.5; });
+  if (party?.address) {
+    doc.splitTextToSize(String(party.address), 120).forEach((line: string) => {
+      doc.text(line, L, y);
+      y += 4.5;
+    });
+  }
   const phone = (bill as any).customer_phone || (bill as any).party_phone || party?.phone;
   const contact = [showGstin && party?.gstin ? `GSTIN: ${party.gstin}` : '', phone ? `Ph: ${phone}` : ''].filter(Boolean).join('   ');
   if (contact) { doc.text(contact, L, y); y += 4.5; }
   y += 4;
 
-  // Items table
-  const showHsnCol = bill.type !== 'JOB_WORK';
-  const cols = showHsnCol ? [L, L + 9, 98, 135, 166, R] : [L, L + 10, 130, 150, R];
-  const head = () => {
+  // Items table (#, Item, HSN/SAC, Qty, Rate, Amount) with repeating headers
+  const cols = [L, L + 9, 98, 135, 166, R];
+  const itemHead = () => {
     doc.setFillColor(238, 240, 250).rect(L, y - 4.5, R - L, 7, 'F');
-    doc.setFont('helvetica', 'bold').setFontSize(9);
+    doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(0);
     doc.text('#', cols[0] + 1, y);
     doc.text('Item', cols[1], y);
-    if (showHsnCol) {
-      doc.text('HSN/SAC', cols[2], y);
-      doc.text('Qty', cols[3], y, { align: 'right' });
-      doc.text('Rate', cols[4], y, { align: 'right' });
-      doc.text('Amount', cols[5] - 1, y, { align: 'right' });
-    } else {
-      doc.text('Qty', cols[2], y, { align: 'right' });
-      doc.text('Rate', cols[3] + 12, y, { align: 'right' });
-      doc.text('Amount', cols[4] - 1, y, { align: 'right' });
-    }
+    doc.text('HSN/SAC', cols[2], y);
+    doc.text('Qty', cols[3], y, { align: 'right' });
+    doc.text('Rate', cols[4], y, { align: 'right' });
+    doc.text('Amount', cols[5] - 1, y, { align: 'right' });
     doc.setFont('helvetica', 'normal');
     y += 7;
   };
-  head();
+  itemHead();
   (bill.items ?? []).forEach((it, i) => {
-    const itemMaxW = showHsnCol ? (cols[2] - cols[1] - 3) : (cols[2] - cols[1] - 14);
-    const nameLines: string[] = doc.splitTextToSize(it.item_name, itemMaxW);
-    if (y + nameLines.length * 4.5 > 260) { doc.addPage(); y = 20; head(); }
-    doc.text(String(i + 1), cols[0] + 1, y);
-    doc.text(nameLines, cols[1], y);
-    if (showHsnCol) {
-      doc.text(it.hsn_code || '-', cols[2], y);
-      doc.text(String(it.quantity), cols[3], y, { align: 'right' });
-      doc.text(money(it.rate_paise), cols[4], y, { align: 'right' });
-      doc.text(money(it.amount_paise), cols[5] - 1, y, { align: 'right' });
-    } else {
-      doc.text(String(it.quantity), cols[2], y, { align: 'right' });
-      doc.text(money(it.rate_paise), cols[3] + 12, y, { align: 'right' });
-      doc.text(money(it.amount_paise), cols[4] - 1, y, { align: 'right' });
+    const itemMaxW = cols[2] - cols[1] - 3;
+    const itemLines: string[] = doc.splitTextToSize(it.item_name, itemMaxW);
+    if (y + itemLines.length * 4.5 > PAGE_BOTTOM - 16) {
+      addPageWithWatermark();
+      y = 20;
+      itemHead();
     }
-    y += Math.max(1, nameLines.length) * 4.5 + 2;
+    doc.text(String(i + 1), cols[0] + 1, y);
+    doc.text(itemLines, cols[1], y);
+    doc.text(it.hsn_code || '-', cols[2], y);
+    doc.text(String(it.quantity), cols[3], y, { align: 'right' });
+    doc.text(money(it.rate_paise), cols[4], y, { align: 'right' });
+    doc.text(money(it.amount_paise), cols[5] - 1, y, { align: 'right' });
+    y += Math.max(1, itemLines.length) * 4.5 + 2;
   });
-  doc.line(L, y - 2, R, y - 2);
+  doc.setDrawColor(180).line(L, y - 2, R, y - 2);
   y += 3;
 
-  // Totals
+  // Tax lines & Bill total
   const pct = ((bill.items?.[0]?.gst_rate_bp ?? 0) / 100).toString();
-  const rows: [string, string, boolean?][] = [['Taxable value', money(bill.subtotal_paise)]];
-  if (inv && !inv.show_tax_breakdown) rows.push([`GST @ ${pct}%`, money(bill.cgst_paise + bill.sgst_paise + bill.igst_paise)]);
-  else if (bill.igst_paise > 0) rows.push([`IGST @ ${pct}%`, money(bill.igst_paise)]);
-  else rows.push([`CGST @ ${Number(pct) / 2}%`, money(bill.cgst_paise)], [`SGST @ ${Number(pct) / 2}%`, money(bill.sgst_paise)]);
-  rows.push(['Bill total', money(bill.grand_total_paise), true]);
-  if ((bill.return_paise ?? 0) > 0) {
-    const retTotal = bill.return_paise ?? 0;
-    const rets = bill.returns ?? [];
-    const retGoods = rets.length
-      ? rets.reduce((s, r) => s + (r.taxable_paise ?? 0), 0)
-      : (bill.grand_total_paise > 0 ? Math.round((retTotal * bill.subtotal_paise) / bill.grand_total_paise) : retTotal);
-    const retTax = Math.max(0, retTotal - retGoods);
-    const isInterBill = bill.igst_paise > 0;
-    const retIgst = rets.length ? rets.reduce((s, r) => s + (r.igst_paise ?? 0), 0) : (isInterBill ? retTax : 0);
-    const retCgst = rets.length ? rets.reduce((s, r) => s + (r.cgst_paise ?? 0), 0) : (isInterBill ? 0 : retTax - Math.floor(retTax / 2));
-    const retSgst = rets.length ? rets.reduce((s, r) => s + (r.sgst_paise ?? 0), 0) : (isInterBill ? 0 : Math.floor(retTax / 2));
-
-    rows.push(['Less: Returned goods', money(-retGoods)]);
-    if (Number(pct) > 0 || retTax > 0) {
-      if (isInterBill) {
-        rows.push([`Less: GST on returns (IGST ${pct}%)`, money(-retIgst)]);
-      } else {
-        rows.push([`Less: CGST on returns (${Number(pct) / 2}%)`, money(-retCgst)]);
-        rows.push([`Less: SGST on returns (${Number(pct) / 2}%)`, money(-retSgst)]);
-      }
-    }
-    rows.push(['Total returned', money(-retTotal)]);
-    rows.push(['Net bill value', money(Math.max(0, bill.grand_total_paise - retTotal)), true]);
+  const taxRows: [string, string, boolean?][] = [['Taxable value', money(bill.subtotal_paise)]];
+  if (inv && !inv.show_tax_breakdown) {
+    taxRows.push([`GST @ ${pct}%`, money(bill.cgst_paise + bill.sgst_paise + bill.igst_paise)]);
+  } else if (bill.igst_paise > 0) {
+    taxRows.push([`IGST @ ${pct}%`, money(bill.igst_paise)]);
+  } else {
+    taxRows.push([`CGST @ ${Number(pct) / 2}%`, money(bill.cgst_paise)], [`SGST @ ${Number(pct) / 2}%`, money(bill.sgst_paise)]);
   }
-  if (bill.paid_paise > 0) rows.push(['Less: paid', money(-bill.paid_paise)]);
-  if ((bill.return_paise ?? 0) > 0 || bill.paid_paise > 0) rows.push(['Balance', money(bill.pending_paise), true]);
-  for (const [label, value, bold] of rows) {
-    if (y > 275) { doc.addPage(); y = 20; }
-    doc.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(bold ? 11 : 9.5);
-    doc.text(label, 140, y, { align: 'right' });
+  taxRows.push(['Bill total', money(bill.grand_total_paise), true]);
+  for (const [label, value, bold] of taxRows) {
+    if (y > PAGE_BOTTOM - 6) { addPageWithWatermark(); y = 20; }
+    doc.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(bold ? 10.5 : 9.5);
+    doc.text(label, 148, y, { align: 'right' });
     doc.text(value, R - 1, y, { align: 'right' });
-    y += bold ? 7 : 5.5;
+    y += bold ? 6.5 : 5.2;
   }
 
-  // Optional HSN-wise summary when bill has more than one distinct HSN
-  if (showHsnCol) {
-    const distinctHsns = new Set((bill.items ?? []).map(it => it.hsn_code?.trim()).filter(Boolean));
-    if (distinctHsns.size > 1) {
-      const groups = new Map<string, number>();
-      for (const it of bill.items ?? []) {
-        const key = it.hsn_code?.trim() || '-';
-        groups.set(key, (groups.get(key) ?? 0) + (it.amount_paise || 0));
-      }
-      const totalTax = bill.cgst_paise + bill.sgst_paise + bill.igst_paise;
-      const entries = Array.from(groups.entries());
-      y += 3;
-      if (y > 245) { doc.addPage(); y = 20; }
-      doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(0);
-      doc.text('HSN-wise Summary', L, y);
-      y += 4;
-      const hsnHead = () => {
-        doc.setFillColor(242, 244, 248).rect(L, y - 4, R - L, 6, 'F');
-        doc.setFont('helvetica', 'bold').setFontSize(8).setTextColor(50);
-        doc.text('HSN/SAC', L + 1, y);
-        doc.text('Taxable value', 145, y, { align: 'right' });
-        doc.text('Tax', R - 1, y, { align: 'right' });
-        doc.setFont('helvetica', 'normal').setTextColor(0);
-        y += 5.5;
-      };
-      hsnHead();
-      let allocatedTax = 0;
-      entries.forEach(([hsn, taxable], idx) => {
-        if (y > 270) { doc.addPage(); y = 20; hsnHead(); }
-        const tax = idx === entries.length - 1
-          ? totalTax - allocatedTax
-          : (bill.subtotal_paise > 0 ? Math.round((totalTax * taxable) / bill.subtotal_paise) : 0);
-        allocatedTax += tax;
-        doc.setFontSize(8);
-        doc.text(hsn, L + 1, y);
-        doc.text(money(taxable), 145, y, { align: 'right' });
-        doc.text(money(tax), R - 1, y, { align: 'right' });
-        y += 4.5;
-      });
-    }
-  }
+  // 4. Returns section (hidden when no returns or toggled off)
+  const returnTotalPaise = bill.return_paise ?? 0;
+  const returnsList = bill.returns ?? [];
+  const showReturns = (inv?.show_returns_on_pdf ?? true) && (returnTotalPaise > 0 || returnsList.length > 0);
+  if (showReturns) {
+    const detailed = buildDetailedReturnRows({
+      returns: returnsList.length > 0
+        ? returnsList
+        : [{ return_date: bill.invoice_date, amount_paise: returnTotalPaise }],
+      billItems: (bill.items ?? []).map(it => ({
+        item_name: it.item_name,
+        hsn_code: it.hsn_code,
+        rate_paise: it.rate_paise,
+        gst_rate_bp: it.gst_rate_bp
+      })),
+      isInterState: bill.igst_paise > 0,
+      defaultGstBp: bill.items?.[0]?.gst_rate_bp ?? 0,
+      kind: bill.type,
+      formatDateFn: dmy
+    });
 
-  // Payment Details table (§3)
-  const payments = bill.payments ?? [];
-  if (payments.length > 0) {
-    y += 4;
-    if (y > 240) { doc.addPage(); y = 20; }
-    doc.setFont('helvetica', 'bold').setFontSize(9.5).setTextColor(0);
-    doc.text('Payment Details', L, y);
+    y += 3;
+    // Keep heading + reference + table header + first row together
+    if (y + 26 > PAGE_BOTTOM) { addPageWithWatermark(); y = 20; }
+    doc.setFont('helvetica', 'bold').setFontSize(9.5).setTextColor(15, 23, 42);
+    doc.text(getReturnsSectionHeading(bill.type), L, y);
+    y += 4.2;
+    doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(71, 85, 105);
+    doc.text(`Against invoice ${invoiceNo} dated ${dmy(bill.invoice_date)}`, L, y);
     y += 4.5;
+    doc.setTextColor(0);
 
-    const payCols = [L, L + 28, L + 75, L + 115, R];
+    // S.No | Return no. | Date | Item | HSN | Qty | Rate | Amount
+    const rCols = [L, L + 9, L + 38, L + 57, L + 104, L + 122, L + 139, R];
+    const retHead = () => {
+      doc.setFillColor(254, 242, 242).rect(L, y - 4, R - L, 6.2, 'F');
+      doc.setFont('helvetica', 'bold').setFontSize(7.6).setTextColor(60);
+      doc.text('S.No', rCols[0] + 1, y);
+      doc.text('Return no.', rCols[1], y);
+      doc.text('Date', rCols[2], y);
+      doc.text('Item', rCols[3], y);
+      doc.text('HSN', rCols[4], y);
+      doc.text('Qty', rCols[5] + 8, y, { align: 'right' });
+      doc.text('Rate', rCols[6] + 18, y, { align: 'right' });
+      doc.text('Amount', rCols[7] - 1, y, { align: 'right' });
+      doc.setFont('helvetica', 'normal').setTextColor(0);
+      y += 6;
+    };
+    retHead();
+
+    detailed.rows.forEach(r => {
+      const itemLines: string[] = doc.splitTextToSize(r.itemName, rCols[4] - rCols[3] - 3);
+      const rowH = Math.max(1, itemLines.length) * 4 + 2;
+      if (y + rowH > PAGE_BOTTOM - 16) {
+        addPageWithWatermark();
+        y = 20;
+        retHead();
+      }
+      doc.setFontSize(7.8);
+      doc.text(String(r.sno), rCols[0] + 1, y);
+      doc.text(r.returnNo, rCols[1], y);
+      doc.text(r.returnDate, rCols[2], y);
+      doc.text(itemLines, rCols[3], y);
+      doc.text(r.hsn, rCols[4], y);
+      doc.text(String(r.qtyReturned), rCols[5] + 8, y, { align: 'right' });
+      doc.text(money(r.ratePaise), rCols[6] + 18, y, { align: 'right' });
+      doc.text(money(r.taxablePaise), rCols[7] - 1, y, { align: 'right' });
+      y += rowH;
+    });
+
+    doc.setDrawColor(200).line(L, y - 1.2, R, y - 1.2);
+    y += 3.5;
+
+    const retTaxPct = ((bill.items?.[0]?.gst_rate_bp ?? 0) / 100).toString();
+    const retSummaryRows: [string, string, boolean?][] = [['Taxable value', money(detailed.totalTaxable)]];
+    if (bill.igst_paise > 0) {
+      retSummaryRows.push([`IGST @ ${retTaxPct}%`, money(detailed.totalIgst)]);
+    } else if (detailed.totalTax > 0 || Number(retTaxPct) > 0) {
+      retSummaryRows.push(
+        [`CGST @ ${Number(retTaxPct) / 2}%`, money(detailed.totalCgst)],
+        [`SGST @ ${Number(retTaxPct) / 2}%`, money(detailed.totalSgst)]
+      );
+    }
+    retSummaryRows.push(['Total returned', money(detailed.totalAmount), true]);
+    for (const [label, value, bold] of retSummaryRows) {
+      if (y > PAGE_BOTTOM - 6) { addPageWithWatermark(); y = 20; }
+      doc.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(bold ? 9.2 : 8.5);
+      doc.text(label, 148, y, { align: 'right' });
+      doc.text(value, R - 1, y, { align: 'right' });
+      y += bold ? 5.8 : 4.8;
+    }
+    y += 1.5;
+  }
+
+  // 5. Net bill value
+  const netBillPaise = Math.max(0, bill.grand_total_paise - returnTotalPaise);
+  if (y > PAGE_BOTTOM - 10) { addPageWithWatermark(); y = 20; }
+  doc.setFont('helvetica', 'bold').setFontSize(10);
+  doc.text('Net bill value', 148, y, { align: 'right' });
+  doc.text(money(netBillPaise), R - 1, y, { align: 'right' });
+  y += 6.5;
+
+  // 6. MONEY RECEIVED / MONEY PAID table
+  const payments = bill.payments ?? [];
+  const showPayments = (inv?.show_payments_on_pdf ?? true) && payments.length > 0;
+  if (showPayments) {
+    y += 2;
+    if (y + 22 > PAGE_BOTTOM) { addPageWithWatermark(); y = 20; }
+    doc.setFont('helvetica', 'bold').setFontSize(9.5).setTextColor(15, 23, 42);
+    doc.text(getMoneySectionHeading(bill.type), L, y);
+    y += 4.5;
+    doc.setTextColor(0);
+
+    const payCols = [L, L + 12, L + 40, L + 74, R];
     const payHead = () => {
       doc.setFillColor(242, 244, 248).rect(L, y - 4, R - L, 6, 'F');
       doc.setFont('helvetica', 'bold').setFontSize(8).setTextColor(50);
-      doc.text('Date', payCols[0] + 1, y);
-      doc.text('Amount paid', payCols[1] + 16, y, { align: 'right' });
-      doc.text('Payment mode', payCols[2], y);
-      doc.text('Receipt no.', payCols[3], y);
+      doc.text('S.No', payCols[0] + 1, y);
+      doc.text('Date', payCols[1], y);
+      doc.text('Mode', payCols[2], y);
+      doc.text('Receipt/Reference', payCols[3], y);
+      doc.text('Amount', payCols[4] - 1, y, { align: 'right' });
       doc.setFont('helvetica', 'normal').setTextColor(0);
       y += 5.5;
     };
     payHead();
 
     const sortedPays = [...payments].sort((a, b) => (a.payment_date || '').localeCompare(b.payment_date || ''));
-    sortedPays.forEach(p => {
-      if (y > 265) { doc.addPage(); y = 20; payHead(); }
+    sortedPays.forEach((p, idx) => {
+      if (y > PAGE_BOTTOM - 8) { addPageWithWatermark(); y = 20; payHead(); }
       const pDate = p.payment_date ? formatDate(p.payment_date, 'DD/MM/YYYY') : dmy(bill.invoice_date);
       const receiptNo = p.reference_number || (p.cheque_number ? `CHQ-${p.cheque_number}` : (p.id ? `RCP-${p.id.slice(-6).toUpperCase()}` : '—'));
       doc.setFontSize(8);
-      doc.text(pDate, payCols[0] + 1, y);
-      doc.text(money(p.amount_paise), payCols[1] + 16, y, { align: 'right' });
+      doc.text(String(idx + 1), payCols[0] + 1, y);
+      doc.text(pDate, payCols[1], y);
       doc.text(p.payment_mode || '—', payCols[2], y);
       doc.text(receiptNo, payCols[3], y);
-      y += 4.5;
+      doc.text(money(p.amount_paise), payCols[4] - 1, y, { align: 'right' });
+      y += 4.6;
     });
 
-    doc.line(L, y - 1, R, y - 1);
+    doc.setDrawColor(200).line(L, y - 1, R, y - 1);
     y += 3.5;
-    if (y > 270) { doc.addPage(); y = 20; }
+    if (y > PAGE_BOTTOM - 6) { addPageWithWatermark(); y = 20; }
+    const paidSum = payments.reduce((sum, p) => sum + (p.amount_paise || 0), 0);
     doc.setFont('helvetica', 'bold').setFontSize(8.5);
-    const paidTotal = payments.reduce((sum, p) => sum + (p.amount_paise || 0), 0);
-    const remainingTotal = Math.max(0, bill.grand_total_paise - (bill.return_paise || 0) - paidTotal);
-    doc.text(`Total paid: ${money(paidTotal)}      Remaining: ${money(remainingTotal)}`, R, y, { align: 'right' });
-    y += 5;
+    doc.text(bill.type === 'SALE' ? 'Total received' : 'Total paid', payCols[3], y);
+    doc.text(money(paidSum), payCols[4] - 1, y, { align: 'right' });
+    y += 6;
   }
 
-  // Footer text and terms (§12.5).
-  y += 4;
-  doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(60);
-  for (const block of [inv?.terms_and_conditions, inv?.invoice_footer]) {
-    if (!block?.trim()) continue;
-    const lines: string[] = doc.splitTextToSize(block.trim(), R - L);
-    if (y + lines.length * 4.2 > 282) { doc.addPage(); y = 20; }
-    doc.text(lines, L, y);
-    y += lines.length * 4.2 + 3;
+  // 7. Summary box + Status stamp
+  const paidTotal = payments.length > 0
+    ? payments.reduce((sum, p) => sum + (p.amount_paise || 0), 0)
+    : bill.paid_paise;
+  const balLine = computeInvoiceBalanceLine({
+    grandTotalPaise: bill.grand_total_paise,
+    returnTotalPaise: returnTotalPaise,
+    paidPaise: paidTotal,
+    kind: bill.type
+  });
+  const stamp = computeInvoiceStatusStamp({
+    grandTotalPaise: bill.grand_total_paise,
+    returnTotalPaise: returnTotalPaise,
+    paidPaise: paidTotal
+  });
+
+  if (y + 26 > PAGE_BOTTOM) { addPageWithWatermark(); y = 20; }
+  const boxX = 112;
+  const boxW = R - boxX;
+  const boxY = y;
+  doc.setFillColor(248, 250, 252).setDrawColor(203, 213, 225);
+  doc.roundedRect(boxX, boxY, boxW, 23, 2, 2, 'FD');
+
+  // Status stamp on left side
+  const stampColor = stamp === 'PAID'
+    ? [16, 185, 129]
+    : stamp === 'REFUND DUE'
+      ? [79, 70, 229]
+      : stamp === 'PART PAID'
+        ? [217, 119, 6]
+        : [225, 29, 72];
+  doc.setDrawColor(stampColor[0], stampColor[1], stampColor[2]);
+  doc.setTextColor(stampColor[0], stampColor[1], stampColor[2]);
+  doc.roundedRect(L, boxY + 2, 34, 10, 1.5, 1.5, 'S');
+  doc.setFont('helvetica', 'bold').setFontSize(9.5);
+  doc.text(stamp, L + 17, boxY + 8.5, { align: 'center' });
+  doc.setTextColor(0).setDrawColor(180);
+
+  let sy = boxY + 5.5;
+  doc.setFont('helvetica', 'normal').setFontSize(8.5);
+  doc.text('Net bill value', boxX + 4, sy);
+  doc.text(money(netBillPaise), R - 3, sy, { align: 'right' });
+  sy += 5;
+  doc.text(bill.type === 'SALE' ? 'Total received' : 'Total paid', boxX + 4, sy);
+  doc.text(money(paidTotal), R - 3, sy, { align: 'right' });
+  sy += 5.5;
+  doc.setFont('helvetica', 'bold').setFontSize(9);
+  const finalLabel = balLine.isRefundCredit
+    ? (bill.type === 'PURCHASE' ? 'Refund / credit due from supplier' : 'Refund / credit due')
+    : 'Balance due';
+  doc.text(finalLabel, boxX + 4, sy);
+  doc.text(money(balLine.amountPaise), R - 3, sy, { align: 'right' });
+
+  y = boxY + 28;
+
+  // 8. Terms, Signature block (bottom right of last page), and Footer
+  doc.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(60);
+  if (inv?.terms_and_conditions?.trim()) {
+    const tLines: string[] = doc.splitTextToSize(inv.terms_and_conditions.trim(), inv?.signature_enabled ? 115 : (R - L));
+    if (y + tLines.length * 4 > PAGE_BOTTOM - 22) { addPageWithWatermark(); y = 20; }
+    doc.text(tLines, L, y);
+    y += tLines.length * 4 + 3;
   }
-  doc.setFontSize(8).setTextColor(120);
-  doc.text('Computer generated bill. Made with YorLedger.', W / 2, 288, { align: 'center' });
+
+  if (inv?.signature_enabled) {
+    const sigBlockHeight = 28;
+    if (y + sigBlockHeight > 276) {
+      addPageWithWatermark();
+      y = 20;
+    }
+    const sigBaseY = Math.max(y + 2, 240);
+    doc.setFont('helvetica', 'bold').setFontSize(8.5).setTextColor(15, 23, 42);
+    doc.text(`For ${shop.name}`, R, sigBaseY, { align: 'right' });
+
+    let imgBottomY = sigBaseY + 14;
+    if (sigImg) {
+      const box = computeSignatureBox({
+        imgWidth: sigImg.width,
+        imgHeight: sigImg.height,
+        yStart: sigBaseY + 2
+      });
+      try {
+        const fmt = sigImg.dataUrl.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
+        doc.addImage(sigImg.dataUrl, fmt, box.x, box.y, box.width, box.height);
+        imgBottomY = Math.max(imgBottomY, box.y + box.height + 2);
+      } catch (e) {
+        console.warn('Signature addImage failed:', e);
+      }
+    }
+    doc.setDrawColor(148, 163, 184).line(R - 44, imgBottomY, R, imgBottomY);
+    doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(51, 65, 85);
+    doc.text('Authorised Signatory', R, imgBottomY + 4, { align: 'right' });
+    if (inv.signature_name?.trim()) {
+      doc.setFont('helvetica', 'bold').setFontSize(7.5);
+      doc.text(inv.signature_name.trim(), R, imgBottomY + 7.8, { align: 'right' });
+    }
+    if (inv.signature_designation?.trim()) {
+      doc.setFont('helvetica', 'normal').setFontSize(7);
+      doc.text(inv.signature_designation.trim(), R, imgBottomY + (inv.signature_name?.trim() ? 11.2 : 7.8), { align: 'right' });
+    }
+  }
+
+  doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(100);
+  const footerLine = inv?.invoice_footer?.trim() || 'Thank you for your business';
+  doc.text(footerLine, L, 290);
 }
 
 export async function shareBillPdf(shop: Shop, bill: Transaction) {
   const blob = await buildBillPdf(shop, bill);
-  const kind = bill.type === 'SALE' ? 'Bill' : bill.type === 'PURCHASE' ? 'Purchase' : 'JobWork';
+  const kind = bill.type === 'SALE' ? 'Invoice' : bill.type === 'PURCHASE' ? 'Purchase' : 'JobWork';
   await shareFile(blob, `${kind}-${bill.invoice_number}-${bill.party_name.replace(/[^A-Za-z0-9]+/g, '_')}.pdf`, `${kind} ${bill.invoice_number}`);
 }
 
 /** Open the bill PDF for viewing (§8.3: after saving, open the generated bill). */
-export async function openBillPdf(shop: Shop, bill: Transaction) {
-  const blob = await buildBillPdf(shop, bill);
-  if (isAndroidApp || isDesktopApp) {
-    // Android web view cannot show PDFs; the desktop app blocks new windows: share / save instead.
-    return shareBillPdf(shop, bill);
+export async function openBillPdf(
+  shop: Shop,
+  bill: Transaction,
+  handlers?: {
+    onStatus?: (msg: string | null) => void;
+    onFallback?: (fb: PdfFallbackState) => void;
+    onError?: (msg: string) => void;
   }
-  const url = URL.createObjectURL(blob);
-  window.open(url, '_blank', 'noopener');
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+) {
+  const kind = bill.type === 'SALE' ? 'Invoice' : bill.type === 'PURCHASE' ? 'Purchase' : 'JobWork';
+  const filename = `${kind}-${bill.invoice_number}-${bill.party_name.replace(/[^A-Za-z0-9]+/g, '_')}.pdf`;
+  await openPdf({
+    getBlob: () => buildBillPdf(shop, bill),
+    filename,
+    title: `${kind} ${bill.invoice_number}`,
+    onStatus: handlers?.onStatus,
+    onFallback: handlers?.onFallback,
+    onError: handlers?.onError
+  });
 }
 
 /** Object URL for an inline preview (website / desktop). Caller revokes it. */
@@ -298,5 +635,5 @@ export async function billPdfUrl(shop: Shop, bill: Transaction): Promise<string 
 export async function shareBillsPdf(shop: Shop, bills: Transaction[]) {
   const blob = await buildBillsPdf(shop, bills);
   const date = new Date().toISOString().slice(0, 10);
-  await shareFile(blob, `YorLedger-${bills.length}-bills-${date}.pdf`, `${bills.length} bills`);
+  await shareFile(blob, `YorLedger-${bills.length}-invoices-${date}.pdf`, `${bills.length} invoices`);
 }

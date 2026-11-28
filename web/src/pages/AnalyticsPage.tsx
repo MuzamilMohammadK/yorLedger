@@ -66,7 +66,7 @@ export const AnalyticsPage: React.FC = () => {
       const r = purchase.report;
       name = 'purchase-ledger';
       csv = toCsv({ ...meta, report: 'Purchase ledger' }, [
-        { key: 'supplier_name', label: 'Supplier' }, { key: 'supplier_gstin', label: 'Supplier GSTIN' }, { key: 'invoice_number', label: 'Bill no.' },
+        { key: 'supplier_name', label: 'Supplier' }, { key: 'supplier_gstin', label: 'Supplier GSTIN' }, { key: 'invoice_number', label: 'Invoice no.' },
         { key: 'bill_date', label: 'Bill date' }, { key: 'taxable_value', label: 'Taxable value' }, { key: 'cgst', label: 'CGST' }, { key: 'sgst', label: 'SGST' },
         { key: 'igst', label: 'IGST' }, { key: 'total_gst', label: 'Total GST' }, { key: 'returns', label: 'Returns' },
         { key: 'net_purchase_amount', label: 'Net purchase amount' }, { key: 'eligible_itc', label: 'Eligible ITC' }, { key: 'payment_status', label: 'Payment status' }
@@ -78,7 +78,7 @@ export const AnalyticsPage: React.FC = () => {
       const r = sales.report;
       name = 'sales-ledger';
       csv = toCsv({ ...meta, report: 'Sales ledger' }, [
-        { key: 'customer_name', label: 'Customer' }, { key: 'customer_gstin', label: 'Customer GSTIN' }, { key: 'invoice_number', label: 'Bill no.' },
+        { key: 'customer_name', label: 'Customer' }, { key: 'customer_gstin', label: 'Customer GSTIN' }, { key: 'invoice_number', label: 'Invoice no.' },
         { key: 'bill_date', label: 'Bill date' }, { key: 'sales_type', label: 'Same / other state' }, { key: 'taxable_value', label: 'Taxable value' },
         { key: 'cgst', label: 'CGST' }, { key: 'sgst', label: 'SGST' }, { key: 'igst', label: 'IGST' }, { key: 'total_gst', label: 'Total GST' },
         { key: 'grand_total', label: 'Bill total (after returns)' }, { key: 'amount_paid', label: 'Paid' }, { key: 'remaining_due', label: 'Remaining due' },
@@ -91,7 +91,7 @@ export const AnalyticsPage: React.FC = () => {
       const r = job.report;
       name = 'job-work';
       csv = toCsv({ ...meta, report: 'Job work' }, [
-        { key: 'artisan_name', label: 'Artisan' }, { key: 'job_work_reference', label: 'Bill no.' }, { key: 'transaction_date', label: 'Date' },
+        { key: 'artisan_name', label: 'Artisan' }, { key: 'job_work_reference', label: 'Invoice no.' }, { key: 'transaction_date', label: 'Date' },
         { key: 'work_details', label: 'Work' }, { key: 'quantity', label: 'Quantity' }, { key: 'job_work_amount', label: 'Job-work amount' },
         { key: 'gst', label: 'GST' }, { key: 'total_amount', label: 'Total' }, { key: 'amount_paid', label: 'Paid' },
         { key: 'outstanding_amount', label: 'Outstanding' }, { key: 'payment_status', label: 'Payment status' }

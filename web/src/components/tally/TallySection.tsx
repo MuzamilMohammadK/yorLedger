@@ -69,7 +69,7 @@ export const TallySection: React.FC = () => {
     const cols = [
       { key: 'date', label: 'Date' },
       { key: 'party_name', label: 'Person' },
-      { key: 'invoice_no', label: 'Bill no.' },
+      { key: 'invoice_no', label: 'Invoice no.' },
       { key: 'hsn_code', label: 'HSN' },
       { key: 'qty', label: 'No. of sarees' },
       { key: 'rate', label: 'Rate' },

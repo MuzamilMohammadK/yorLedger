@@ -1,7 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Store, Receipt, FileText, Bell, KeyRound, SlidersHorizontal, Database, Info, CheckCircle2, Loader2, ImagePlus, Trash2, Download, LogOut } from 'lucide-react';
-import { AppPreferences, InvoiceSettings, NotificationSettings, ShopSettingsData, getStateByCode } from '@yorbalance/shared';
+import { Store, Receipt, FileText, Bell, KeyRound, SlidersHorizontal, Database, Info, CheckCircle2, Loader2, ImagePlus, Trash2, Download, LogOut, Stamp, RefreshCw } from 'lucide-react';
+import { AppPreferences, InvoiceSettings, NotificationSettings, ShopSettingsData, WatermarkPosition, WatermarkSize, getStateByCode } from '@yorbalance/shared';
+import {
+  subscribeAppUpdate,
+  checkForAppUpdates,
+  applyAppUpdate,
+  clearAppCacheAndReload,
+  fetchVersionInfo,
+  AppUpdateState,
+  VersionInfo
+} from '../lib/appUpdate';
 import { useAuth } from '../context/AuthContext';
 import { useI18n, LANGUAGES, Lang, DATE_FORMATS, DateFormat, Theme, LANDING_PAGES, formatDate } from '../i18n';
 import { api } from '../lib/api';
@@ -9,12 +18,16 @@ import { auth } from '../lib/firebase';
 import { compressLogo } from '../lib/image';
 import { shareFile } from '../lib/platform';
 
-type Section = 'profile' | 'gst' | 'invoice' | 'notifications' | 'account' | 'prefs' | 'backup' | 'about';
-const SECTIONS: { id: Section; key: string; icon: typeof Store }[] = [
+type Section = 'profile' | 'gst' | 'invoice' | 'watermark' | 'notifications' | 'account' | 'prefs' | 'backup' | 'update' | 'about';
+const SECTIONS: { id: Section; key: string; label?: string; icon: typeof Store }[] = [
   { id: 'profile', key: 'set_profile', icon: Store }, { id: 'gst', key: 'set_gst', icon: Receipt },
-  { id: 'invoice', key: 'set_invoice', icon: FileText }, { id: 'notifications', key: 'set_notifications', icon: Bell },
+  { id: 'invoice', key: 'set_invoice', icon: FileText },
+  { id: 'watermark', key: 'set_watermark', label: 'Invoice watermark', icon: Stamp },
+  { id: 'notifications', key: 'set_notifications', icon: Bell },
   { id: 'account', key: 'set_account', icon: KeyRound }, { id: 'prefs', key: 'set_prefs', icon: SlidersHorizontal },
-  { id: 'backup', key: 'set_backup', icon: Database }, { id: 'about', key: 'set_about', icon: Info }
+  { id: 'backup', key: 'set_backup', icon: Database },
+  { id: 'update', key: 'set_update', label: 'App update', icon: RefreshCw },
+  { id: 'about', key: 'set_about', icon: Info }
 ];
 const APP_VERSION = (import.meta.env.VITE_APP_VERSION as string | undefined) ?? 'dev';
 const REPO = 'https://github.com/MuzamilMohammadK/yorLedger';
@@ -33,7 +46,15 @@ export const SettingsPage: React.FC = () => {
   const [gstRate, setGstRate] = useState('5');
   const [inv, setInv] = useState<InvoiceSettings | null>(null);
   const [notif, setNotif] = useState<NotificationSettings | null>(null);
+  const [appUpdate, setAppUpdate] = useState<AppUpdateState | null>(null);
+  const [versionInfo, setVersionInfo] = useState<VersionInfo | null>(null);
   const logoInput = useRef<HTMLInputElement>(null);
+  const watermarkInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    fetchVersionInfo().then(setVersionInfo).catch(() => {});
+    return subscribeAppUpdate(setAppUpdate);
+  }, []);
 
   useEffect(() => {
     api.getShopSettings().then(d => {
@@ -86,21 +107,21 @@ export const SettingsPage: React.FC = () => {
   const statusCls = shop?.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : shop?.status === 'REJECTED' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900';
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
+    <div className="md:flex-1 md:min-h-0 flex flex-col gap-3 md:overflow-hidden">
       <h1 className="shrink-0 text-2xl font-bold text-slate-900">{t('nav_settings')}</h1>
-      <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[16rem_1fr] md:gap-6 overflow-hidden">
+      <div className="md:flex-1 md:min-h-0 flex flex-col md:grid md:grid-cols-[16rem_1fr] md:gap-6 md:overflow-hidden">
         {/* Section list: constant/sticky on phones and desktop */}
         <nav className="shrink-0 flex md:flex-col gap-2 overflow-x-auto md:overflow-y-auto pb-2 md:pb-0 -mx-1 px-1">
           {SECTIONS.map(s => (
             <button key={s.id} onClick={() => { setSection(s.id); setMsg(null); }}
               className={`shrink-0 h-11 px-4 rounded-xl text-sm sm:text-base font-semibold flex items-center gap-2 text-left ${section === s.id ? 'bg-indigo-700 text-white' : 'bg-white border-2 border-slate-200 text-slate-700'}`}>
-              <s.icon className="w-5 h-5 shrink-0" /> {t(s.key as any)}
+              <s.icon className="w-5 h-5 shrink-0" /> {s.label ?? t(s.key as any)}
             </button>
           ))}
         </nav>
 
-        <div className="flex-1 min-h-0 overflow-y-auto mt-2 md:mt-0 rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4">
-          <h2 className="text-xl font-bold text-slate-900">{t(SECTIONS.find(s => s.id === section)!.key as any)}</h2>
+        <div className="md:flex-1 md:min-h-0 md:overflow-y-auto mt-2 md:mt-0 rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4">
+          <h2 className="text-xl font-bold text-slate-900">{SECTIONS.find(s => s.id === section)!.label ?? t(SECTIONS.find(s => s.id === section)!.key as any)}</h2>
           {msg && (
             <p className={`p-3 rounded-xl text-base flex items-center gap-2 ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>
               {msg.ok && <CheckCircle2 className="w-5 h-5" />} {msg.text}
@@ -187,6 +208,162 @@ export const SettingsPage: React.FC = () => {
             </div>
           )}
 
+          {/* 3b. Invoice Watermark */}
+          {inv && section === 'watermark' && (
+            <div className="space-y-4">
+              <p className="text-sm text-slate-600">
+                Upload your shop logo (PNG, JPG, or SVG, max 2 MB) to print a subtle watermark behind every page of invoice PDFs.
+              </p>
+              <input
+                ref={watermarkInput}
+                type="file"
+                accept="image/png,image/jpeg,image/svg+xml"
+                className="hidden"
+                onChange={e => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) run(async () => setInv((await api.uploadWatermark(f)).invoice_settings));
+                }}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => watermarkInput.current?.click()}
+                  className="h-11 px-4 rounded-xl bg-indigo-700 text-white text-sm font-bold inline-flex items-center gap-2"
+                >
+                  <ImagePlus className="w-4 h-4" />
+                  {inv.watermark_data_url || inv.watermark_url ? 'Replace logo' : 'Upload logo'}
+                </button>
+                {(inv.watermark_data_url || inv.watermark_url) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => run(async () => setInv((await api.removeWatermark()).invoice_settings))}
+                    className="h-11 px-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-sm font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-4 h-4" /> Remove logo
+                  </button>
+                )}
+              </div>
+
+              {toggle(
+                'Show watermark on invoices',
+                Boolean(inv.watermark_enabled),
+                v => setInv({ ...inv, watermark_enabled: v })
+              )}
+
+              <div className="grid sm:grid-cols-3 gap-4">
+                <label className={lbl}>
+                  Opacity ({Math.round((inv.watermark_opacity ?? 0.1) * 100)}%)
+                  <input
+                    type="range"
+                    min={5}
+                    max={30}
+                    step={1}
+                    value={Math.round((inv.watermark_opacity ?? 0.1) * 100)}
+                    onChange={e => setInv({ ...inv, watermark_opacity: Number(e.target.value) / 100 })}
+                    className="mt-2 w-full accent-indigo-700"
+                  />
+                </label>
+                <label className={lbl}>
+                  Size
+                  <select
+                    value={inv.watermark_size ?? 'MEDIUM'}
+                    onChange={e => setInv({ ...inv, watermark_size: e.target.value as WatermarkSize })}
+                    className={`${field} mt-1`}
+                  >
+                    <option value="SMALL">Small</option>
+                    <option value="MEDIUM">Medium</option>
+                    <option value="LARGE">Large</option>
+                  </select>
+                </label>
+                <label className={lbl}>
+                  Position
+                  <select
+                    value={inv.watermark_position ?? 'CENTER'}
+                    onChange={e => setInv({ ...inv, watermark_position: e.target.value as WatermarkPosition })}
+                    className={`${field} mt-1`}
+                  >
+                    <option value="CENTER">Center</option>
+                    <option value="DIAGONAL">Diagonal</option>
+                    <option value="BOTTOM_RIGHT">Bottom-right</option>
+                  </select>
+                </label>
+              </div>
+
+              {/* Live Invoice Watermark Preview */}
+              <div className="space-y-1.5">
+                <p className="text-xs font-bold uppercase text-slate-500">Live invoice preview</p>
+                <div className="relative h-64 rounded-2xl border border-slate-300 bg-white p-4 overflow-hidden select-none">
+                  {inv.watermark_enabled && (inv.watermark_data_url || inv.watermark_url) && (
+                    <img
+                      src={(inv.watermark_data_url || inv.watermark_url)!}
+                      alt="Watermark preview"
+                      style={{
+                        opacity: inv.watermark_opacity ?? 0.1,
+                        transform: inv.watermark_position === 'DIAGONAL' ? 'rotate(-35deg)' : undefined
+                      }}
+                      className={`pointer-events-none object-contain absolute ${
+                        inv.watermark_size === 'SMALL' ? 'w-20 h-20' : inv.watermark_size === 'LARGE' ? 'w-44 h-44' : 'w-32 h-32'
+                      } ${
+                        inv.watermark_position === 'BOTTOM_RIGHT'
+                          ? 'right-4 bottom-4'
+                          : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2'
+                      }`}
+                    />
+                  )}
+                  <div className="relative z-10 text-xs text-slate-700 space-y-2">
+                    <p className="text-center font-bold text-slate-900">TAX INVOICE</p>
+                    <div className="flex justify-between border-b border-slate-200 pb-2">
+                      <div>
+                        <p className="font-bold text-slate-900">{shop?.name ?? 'Your Shop'}</p>
+                        <p className="text-[11px] text-slate-500">GSTIN: {shop?.gstin}</p>
+                      </div>
+                      <div className="text-right text-[11px]">
+                        <p>Invoice No: 101</p>
+                        <p>Date: 27/11/2026</p>
+                      </div>
+                    </div>
+                    <div className="pt-2 space-y-1">
+                      <div className="flex justify-between bg-indigo-50 px-2 py-1 font-bold">
+                        <span>Item</span><span>Total</span>
+                      </div>
+                      <div className="flex justify-between px-2">
+                        <span>Kanchipuram Pure Silk Saree × 2</span><span>Rs. 25,000.00</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/60 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold text-slate-900">Invoice Designer</p>
+                  <p className="text-xs text-slate-600">Customize watermark, authorised signature, QR code, and live A4 PDF layout.</p>
+                </div>
+                <a
+                  href="#/settings/invoice-designer"
+                  className="min-h-[40px] px-4 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 inline-flex items-center"
+                >
+                  Customize PDF
+                </a>
+              </div>
+
+              {saveBtn(() =>
+                run(async () => {
+                  const res = await api.updateInvoiceSettings({
+                    watermark_enabled: Boolean(inv.watermark_enabled),
+                    watermark_opacity: inv.watermark_opacity ?? 0.1,
+                    watermark_size: inv.watermark_size ?? 'MEDIUM',
+                    watermark_position: inv.watermark_position ?? 'CENTER'
+                  });
+                  setInv(res.invoice_settings);
+                })
+              )}
+            </div>
+          )}
+
           {/* 4. Notifications (§12.6) */}
           {notif && section === 'notifications' && (
             <div className="space-y-4">
@@ -258,6 +435,81 @@ export const SettingsPage: React.FC = () => {
               <p className="p-3 rounded-xl bg-amber-50 text-base text-amber-900">{t('backup_info')}</p>
               <p className="text-base text-slate-700">{t('privacy_info')}</p>
               <p className="text-base text-slate-700">{t('retention_info')}</p>
+            </div>
+          )}
+
+          {/* 7b. App update */}
+          {section === 'update' && (
+            <div className="space-y-4">
+              {info('Current version', versionInfo?.version ?? APP_VERSION)}
+              {info('Build date', versionInfo?.buildDate ? fmtDate(versionInfo.buildDate) : '—')}
+              {info(
+                'Status',
+                appUpdate?.status === 'offline' ? (
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">Offline</span>
+                ) : appUpdate?.waitingWorker ? (
+                  <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold">New version available</span>
+                ) : appUpdate?.status === 'checking' ? (
+                  <span className="text-slate-600">Checking…</span>
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">Up to date</span>
+                )
+              )}
+
+              {appUpdate?.status === 'offline' && (
+                <p className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  You are currently offline. Connect to the internet to check for app updates.
+                </p>
+              )}
+              {appUpdate?.error && (
+                <p className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">{appUpdate.error}</p>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => checkForAppUpdates()}
+                  disabled={appUpdate?.status === 'checking'}
+                  className="h-11 px-4 rounded-xl bg-indigo-700 text-white text-sm font-bold inline-flex items-center gap-2 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-4 h-4 ${appUpdate?.status === 'checking' ? 'animate-spin' : ''}`} />
+                  Check for updates
+                </button>
+                {appUpdate?.waitingWorker && (
+                  <button
+                    type="button"
+                    onClick={() => applyAppUpdate()}
+                    className="h-11 px-4 rounded-xl bg-emerald-700 text-white text-sm font-bold"
+                  >
+                    Update now
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => clearAppCacheAndReload()}
+                  className="h-11 px-4 rounded-xl border border-slate-300 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50"
+                >
+                  Clear cache and reload
+                </button>
+              </div>
+
+              {versionInfo && versionInfo.changelog.length > 0 && (
+                <div className="pt-2 border-t border-slate-200 space-y-3">
+                  <h3 className="text-sm font-bold uppercase text-slate-500">What&apos;s new</h3>
+                  {versionInfo.changelog.map(entry => (
+                    <div key={entry.version} className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
+                      <p className="text-sm font-bold text-slate-900">
+                        v{entry.version} · {fmtDate(entry.date)}
+                      </p>
+                      <ul className="list-disc pl-5 text-xs text-slate-700 space-y-0.5">
+                        {entry.changes.map((c, idx) => (
+                          <li key={idx}>{c}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

@@ -108,6 +108,12 @@ On Android they are scheduled on the phone and fire even when the app is closed.
 The Telugu, Tamil, Kannada and Hindi strings in `web/src/i18n/strings.ts` were drafted
 by machine and **must be checked by a native speaker** before release. A missing key falls back to English.
 
+### Invoice PDFs, Watermark & App Updates
+- **Return dates & overpaid refund/credit**: Invoice PDFs, `BillDetailsSheet`, and CSV exports show each return's own `DD/MM/YYYY` date (listing multiple returns separately). When `paid > net bill value`, PDFs and Dues display `Refund / credit due` instead of `Rs. 0.00`.
+- **Centered invoice title**: `TAX INVOICE` / `BILL OF SUPPLY` / `PURCHASE BILL` / `JOB WORK BILL` is centered at the top of A4 PDFs with shop name & address wrapping cleanly on the left and Bill No. / Date on the right.
+- **Invoice watermark (`Settings → Invoice watermark`)**: Upload a PNG/JPG/SVG logo (<= 2 MB, scoped per shop in `storage.rules` + `shops/{shopId}/settings/invoice`), configure opacity (5%–30%), size, position, and live preview. Rendered behind text on every PDF page with graceful fallback.
+- **App update (`Settings → App update`)**: Configured via `vite-plugin-pwa` (`registerType: 'prompt'`) with `web/public/version.json`, hourly background checks, an update banner with unsaved-work warning, and safe cache reload.
+
 ## GST disclaimer
 
 Reports are accounting summaries, not a filed GST return. Have an accountant check them before filing.

@@ -102,7 +102,7 @@ export const CircularPager: React.FC<{ views: View[]; index: number; onIndexChan
         ))}
       </div>
       {hint && <p className="md:hidden text-sm text-slate-500 text-center mb-2">{hint}</p>}
-      <div ref={viewport} className="overflow-hidden" style={{ touchAction: 'pan-y', height }}
+      <div ref={viewport} style={{ touchAction: 'pan-y', height, overflowX: 'clip', overflowY: 'visible' }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={end} onPointerCancel={end}>
         <div className="flex items-start" onTransitionEnd={onTransitionEnd}
           style={{ transform: `translateX(${offset})`, transition: animating !== null ? 'transform 220ms ease-out' : 'none' }}>

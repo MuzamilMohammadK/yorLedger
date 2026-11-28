@@ -1,5 +1,6 @@
 import { defineConfig, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { VitePWA } from 'vite-plugin-pwa';
 
 // Test builds (VITE_USE_EMULATORS=true) must reach the local Firebase emulators, which the
 // production Content-Security-Policy blocks. Widen connect-src only for those builds.
@@ -17,6 +18,64 @@ const emulatorCsp = (): Plugin => ({
 // (Capacitor) and inside the desktop app (Electron, loaded from app://).
 export default defineConfig({
   base: './',
-  plugins: [react(), emulatorCsp()],
-  server: { port: 5173 }
+  plugins: [
+    react(),
+    emulatorCsp(),
+    VitePWA({
+      registerType: 'prompt',
+      includeAssets: ['favicon.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'version.json'],
+      manifest: {
+        name: 'YorLedger',
+        short_name: 'YorLedger',
+        description: 'Ledger, GST billing, and stock management for silk and saree shops',
+        start_url: '/',
+        scope: '/',
+        theme_color: '#4338ca',
+        background_color: '#f8fafc',
+        display: 'standalone',
+        icons: [
+          {
+            src: './icon-192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any'
+          },
+          {
+            src: './icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any'
+          },
+          {
+            src: './icon-512-maskable.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable'
+          }
+        ]
+      },
+      workbox: {
+        cleanupOutdatedCaches: true,
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        globPatterns: ['**/*.{js,css,html,png,svg,json,woff2}'],
+        navigateFallbackDenylist: [/^\/__/, /^\/\.well-known\//, /^\/i\//],
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/.*cloudfunctions\.net\/.*/i,
+            handler: 'NetworkOnly'
+          },
+          {
+            urlPattern: /\/i\/.*/i,
+            handler: 'NetworkOnly'
+          },
+          {
+            urlPattern: /\.pdf(\?.*)?$/i,
+            handler: 'NetworkOnly'
+          }
+        ]
+      }
+    })
+  ],
+  server: { port: 5173 },
+  build: { sourcemap: false }
 });

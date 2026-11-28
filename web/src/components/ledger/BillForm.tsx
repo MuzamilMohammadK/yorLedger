@@ -9,6 +9,7 @@ import { useI18n } from '../../i18n';
 import { todayIST } from '../../lib/data/util';
 import { billMessage, openWhatsApp } from '../../lib/whatsapp';
 import { billPdfUrl, openBillPdf, shareBillPdf } from '../../lib/pdf';
+import { PartyCombobox } from './PartyCombobox';
 
 /** Validate an HSN code: digits only, 4–8 characters. Returns error string or null. */
 function validateHsn(v: string): string | null {
@@ -37,7 +38,7 @@ const KIND_UI: Record<BillKind, { icon: typeof ShoppingBag; on: string }> = {
   PURCHASE: { icon: Truck, on: 'border-indigo-600 bg-indigo-50 text-indigo-900' },
   JOB_WORK: { icon: Scissors, on: 'border-indigo-600 bg-indigo-50 text-indigo-900' }
 };
-const emptyItem = (): DraftItem => ({ name: '', qty: '1', rate: '', hsnCode: '' });
+const emptyItem = (): DraftItem => ({ name: '', qty: '', rate: '', hsnCode: '' });
 
 /** Rupee text from an input -> paise, or null if not a valid amount. */
 export function toPaise(v: string): number | null {
@@ -216,8 +217,12 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
   };
   const [kind, setKind] = useState<BillKind>(initialKind);
   const [partyIdState, setPartyIdState] = useState<string>(draft?.partyId ?? partyProp ?? '');
-  const partyId = partyProp !== undefined && !draft?.partyId ? (partyProp ?? '') : partyIdState;
+  const isControlled = onPartyChange !== undefined && !draft?.partyId;
+  const partyId = isControlled ? (partyProp ?? '') : partyIdState;
   const setPartyId = (id: string) => { setPartyIdState(id); onPartyChange?.(id || null); };
+  useEffect(() => {
+    if (partyProp !== undefined) setPartyIdState(partyProp ?? '');
+  }, [partyProp]);
   const [partyQuery, setPartyQuery] = useState('');
   
   // Job Work customer state (typed directly, walk-in)
@@ -253,6 +258,8 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
   const [dismissedHsnPrompt, setDismissedHsnPrompt] = useState<Record<number, string>>({});
   const [savingHsnRow, setSavingHsnRow] = useState<number | null>(null);
   const checkTimer = useRef<number | undefined>(undefined);
+  const billNoRef = useRef<HTMLInputElement>(null);
+  const [jobSuggestIdx, setJobSuggestIdx] = useState<number>(-1);
   const uid = useId();
 
   // Load Settings and finished saree catalog
@@ -269,7 +276,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
     }).catch(() => undefined);
   }, []);
 
-  // Suggest previous Job work customers (distinct from past Job work bills only)
+  // Suggest previous Job work customers + existing Customer parties
   const prevJobWorkCustomers = useMemo(() => {
     const list: Array<{ name: string; phone: string }> = [];
     const seen = new Set<string>();
@@ -284,13 +291,27 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
         }
       }
     }
+    for (const p of parties) {
+      if (p.type === 'CUSTOMER' && p.name) {
+        const name = p.name.trim();
+        const phone = (p.phone || '').trim();
+        const key = `${name.toLowerCase()}|${phone}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          list.push({ name, phone });
+        }
+      }
+    }
     return list;
-  }, []);
+  }, [parties]);
 
   const matchingSuggestions = useMemo(() => {
-    if (!customerName.trim() || !showCustomerSuggestions) return [];
+    if (!showCustomerSuggestions) return [];
     const q = customerName.trim().toLowerCase();
-    return prevJobWorkCustomers.filter(c => c.name.toLowerCase().includes(q) && c.name.toLowerCase() !== q).slice(0, 5);
+    if (!q) return prevJobWorkCustomers.slice(0, 6);
+    return prevJobWorkCustomers
+      .filter(c => (c.name.toLowerCase().includes(q) || c.phone.includes(q)) && c.name.toLowerCase() !== q)
+      .slice(0, 6);
   }, [prevJobWorkCustomers, customerName, showCustomerSuggestions]);
 
   // Suggest the next free SALE number.
@@ -386,6 +407,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
     setPartyQuery('');
     setErrors(prev => { const n = { ...prev }; delete n.party_id; return n; });
     if (kinds.includes(KIND_FOR_PARTY[p.type])) setKind(KIND_FOR_PARTY[p.type]);
+    setTimeout(() => billNoRef.current?.focus(), 0);
   };
 
   const reset = () => {
@@ -555,7 +577,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
             </div>
           )}
         </div>
-        {pdfUrl && <object data={pdfUrl} type="application/pdf" className="w-full h-96 rounded-xl border border-slate-200" aria-label="Bill PDF" />}
+        {pdfUrl && <object data={pdfUrl} type="application/pdf" className="hidden md:block w-full h-96 rounded-xl border border-slate-200" aria-label="Bill PDF" />}
         <div className="grid grid-cols-2 gap-2">
           <button onClick={() => shop && openBillPdf(shop, saved)} className="h-14 rounded-2xl bg-indigo-700 hover:bg-indigo-800 text-white text-base font-bold flex items-center justify-center gap-2 transition-colors">
             <FileText className="w-5 h-5" /> Print / Share PDF
@@ -618,37 +640,87 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
 
       {/* Customer / Party Details */}
       {kind === 'JOB_WORK' ? (
-        /* Job Work: Customer Name & 10-digit Phone typed directly */
+        /* Job Work: Customer Name & 10-digit Phone typed directly or picked from suggestions */
         <div className="space-y-3 min-w-0">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 min-w-0">
             <div className="sm:col-span-2 relative min-w-0" data-error-field={errors.customer_name ? 'customer_name' : undefined}>
-              <label className="block text-sm font-bold text-slate-900 mb-1">Customer name *</label>
+              <label htmlFor={`${uid}-jw-customer`} className="block text-sm font-bold text-slate-900 mb-1">Customer name *</label>
               <input
+                id={`${uid}-jw-customer`}
+                role="combobox"
+                aria-expanded={matchingSuggestions.length > 0}
+                aria-controls={`${uid}-jw-listbox`}
+                aria-activedescendant={jobSuggestIdx >= 0 && matchingSuggestions[jobSuggestIdx] ? `${uid}-jw-opt-${jobSuggestIdx}` : undefined}
+                aria-autocomplete="list"
                 value={customerName}
-                onFocus={() => setShowCustomerSuggestions(true)}
+                onFocus={() => { setShowCustomerSuggestions(true); setJobSuggestIdx(-1); }}
+                onBlur={() => setShowCustomerSuggestions(false)}
                 onChange={e => {
                   setCustomerName(e.target.value);
                   setShowCustomerSuggestions(true);
+                  setJobSuggestIdx(0);
                   setErrors(prev => { const n = { ...prev }; delete n.customer_name; return n; });
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'ArrowDown' && matchingSuggestions.length > 0) {
+                    e.preventDefault();
+                    setShowCustomerSuggestions(true);
+                    setJobSuggestIdx(prev => (prev < matchingSuggestions.length - 1 ? prev + 1 : 0));
+                  } else if (e.key === 'ArrowUp' && matchingSuggestions.length > 0) {
+                    e.preventDefault();
+                    setShowCustomerSuggestions(true);
+                    setJobSuggestIdx(prev => (prev > 0 ? prev - 1 : matchingSuggestions.length - 1));
+                  } else if (e.key === 'Enter' && matchingSuggestions.length > 0 && jobSuggestIdx >= 0) {
+                    e.preventDefault();
+                    const cust = matchingSuggestions[jobSuggestIdx];
+                    if (cust) {
+                      setCustomerName(cust.name);
+                      setCustomerPhone(cust.phone);
+                      setShowCustomerSuggestions(false);
+                      setJobSuggestIdx(-1);
+                      setErrors(prev => { const n = { ...prev }; delete n.customer_name; delete n.customer_phone; return n; });
+                      setTimeout(() => billNoRef.current?.focus(), 0);
+                    }
+                  } else if (e.key === 'Escape' && matchingSuggestions.length > 0) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setShowCustomerSuggestions(false);
+                    setJobSuggestIdx(-1);
+                  }
                 }}
                 placeholder="e.g. Ramesh Reddy"
                 className={inputCls(!!errors.customer_name)}
               />
-              <p className="mt-1 text-xs text-slate-500">Type the name. No need to add them in Parties.</p>
+              <p className="mt-1 text-xs text-slate-500">Type the name or pick a customer. No need to add them in Parties.</p>
               {matchingSuggestions.length > 0 && (
-                <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden divide-y divide-slate-100">
-                  <div className="px-3 py-1.5 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">Previous customers</div>
+                <div
+                  id={`${uid}-jw-listbox`}
+                  role="listbox"
+                  aria-label="Previous customers"
+                  className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-xl border border-slate-200 shadow-xl overflow-y-auto divide-y divide-slate-100"
+                  style={{ maxHeight: '188px' }}
+                >
+                  <div className="px-3 py-1.5 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">Customers</div>
                   {matchingSuggestions.map((cust, idx) => (
                     <button
-                      key={idx}
+                      key={`${cust.name}-${cust.phone}-${idx}`}
+                      id={`${uid}-jw-opt-${idx}`}
                       type="button"
+                      role="option"
+                      aria-selected={idx === jobSuggestIdx}
+                      onPointerDown={e => e.preventDefault()}
+                      onMouseDown={e => e.preventDefault()}
                       onClick={() => {
                         setCustomerName(cust.name);
                         setCustomerPhone(cust.phone);
                         setShowCustomerSuggestions(false);
+                        setJobSuggestIdx(-1);
                         setErrors(prev => { const n = { ...prev }; delete n.customer_name; delete n.customer_phone; return n; });
+                        setTimeout(() => billNoRef.current?.focus(), 0);
                       }}
-                      className="w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 flex items-center justify-between"
+                      className={`w-full min-h-[44px] text-left px-3 py-2 text-sm flex items-center justify-between ${
+                        idx === jobSuggestIdx ? 'bg-indigo-50 text-indigo-950' : 'hover:bg-indigo-50'
+                      }`}
                     >
                       <span className="font-semibold text-slate-800">{cust.name}</span>
                       <span className="text-xs text-slate-500 font-mono">{cust.phone}</span>
@@ -678,38 +750,25 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
         </div>
       ) : (
         /* Sale / Purchase: customer / supplier from Parties */
-        <div data-error-field={errors.party_id ? 'party_id' : undefined}>
-          <label className="block text-sm font-bold text-slate-900 mb-1">{t('pick_party')}</label>
-          {party ? (
-            <button type="button" onClick={() => setPartyId('')} className="w-full min-h-[44px] px-3 py-2 rounded-[10px] border border-indigo-600 bg-indigo-50 text-left">
-              <span className="block text-base font-bold text-slate-900">{party.name}</span>
-              <span className="block text-xs text-slate-600">{party.owner_name} · {party.phone}{party.gstin ? ` · ${party.gstin}` : ''}</span>
-              <span className="block text-xs text-slate-600">
-                {t('state')}: {getStateByCode(partyState ?? '')?.name ?? '—'} ({partyState}) · {preview.taxMode === 'INTRA' ? t('same_state') : t('other_state')}
-              </span>
-            </button>
-          ) : (
-            <>
-              <div className="relative">
-                <Search className="w-4 h-4 absolute left-3 top-3.5 text-slate-400" />
-                <input value={partyQuery} onChange={e => setPartyQuery(e.target.value)} placeholder={t('search_party')} className={`${inputCls(!!errors.party_id)} pl-9`} />
-              </div>
-              <div className="mt-2 rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden" style={{ maxHeight: '168px', overflowY: 'auto' }}>
-                {matches.map(p => (
-                  <button key={p.id} type="button" onClick={() => chooseParty(p)} className="w-full min-h-14 px-3 py-2 text-left hover:bg-slate-50 flex flex-col justify-center">
-                    <span className="block text-sm font-semibold text-slate-900">{p.name}</span>
-                    <span className="block text-xs text-slate-500">{p.phone}</span>
-                  </button>
-                ))}
-                {!matches.length && <p className="px-3 py-3 text-sm text-slate-500">{noPartyLabel}</p>}
-                {onNewParty && (
-                  <button type="button" onClick={onNewParty} className="w-full min-h-12 px-3 text-left text-sm font-bold text-indigo-700 flex items-center gap-2">
-                    <UserPlus className="w-4 h-4" /> {t('add_new_party')}
-                  </button>
-                )}
-              </div>
-            </>
-          )}
+        <div>
+          <PartyCombobox
+            parties={matches}
+            selectedParty={party ?? null}
+            query={partyQuery}
+            onQueryChange={setPartyQuery}
+            onSelect={chooseParty}
+            onClear={() => setPartyId('')}
+            onNewParty={onNewParty}
+            label={t('pick_party')}
+            placeholder={t('search_party')}
+            noPartyLabel={noPartyLabel}
+            addNewPartyLabel={t('add_new_party')}
+            stateLabel={t('state')}
+            taxModeLabel={preview.taxMode === 'INTRA' ? t('same_state') : t('other_state')}
+            partyState={partyState}
+            error={errors.party_id}
+            inputClassName={inputCls(!!errors.party_id)}
+          />
           {err('party_id')}
         </div>
       )}
@@ -721,14 +780,14 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
           {kind === 'SALE' && invoicePrefix ? (
             <div className={`flex rounded-[10px] border overflow-hidden ${invoiceState === 'used' || errors.invoice_no ? 'border-rose-500' : 'border-[#9CA3AF]'} focus-within:border-indigo-600`}>
               <span className="flex items-center px-3 bg-slate-100 text-slate-600 text-[15px] font-mono select-none shrink-0 border-r border-[#9CA3AF]">{invoicePrefix}</span>
-              <input id={`${uid}-bill-no`} inputMode="numeric" value={invoiceNo}
+              <input ref={billNoRef} id={`${uid}-bill-no`} inputMode="numeric" value={invoiceNo}
                 onChange={e => setInvoiceNo(e.target.value.replace(/\D/g, ''))}
                 onPaste={e => { e.preventDefault(); setInvoiceNo((invoiceNo + e.clipboardData.getData('text')).replace(/\D/g, '')); }}
                 onBlur={() => { const n = normalizeInvoice(invoiceNo); setInvoiceNo(n ? String(n) : invoiceNo.replace(/^0+/, '')); }}
-                className="flex-1 h-[44px] px-3 bg-white text-[15px] text-slate-900 font-mono focus:outline-none" />
+                className="flex-1 min-w-0 w-full h-[44px] px-3 bg-white text-[15px] text-slate-900 font-mono focus:outline-none" />
             </div>
           ) : (
-            <input id={`${uid}-bill-no`} inputMode="numeric" value={invoiceNo}
+            <input ref={billNoRef} id={`${uid}-bill-no`} inputMode="numeric" value={invoiceNo}
               onChange={e => setInvoiceNo(e.target.value.replace(/\D/g, ''))}
               onPaste={e => { e.preventDefault(); setInvoiceNo((invoiceNo + e.clipboardData.getData('text')).replace(/\D/g, '')); }}
               onBlur={() => { const n = normalizeInvoice(invoiceNo); setInvoiceNo(n ? String(n) : invoiceNo.replace(/^0+/, '')); }}
@@ -944,6 +1003,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
                               <button
                                 key={catName}
                                 type="button"
+                                onPointerDown={e => e.preventDefault()}
                                 onMouseDown={e => {
                                   e.preventDefault();
                                   setItem(i, {

@@ -115,7 +115,7 @@ export const PurchaseLedgerTable: React.FC<PurchaseLedgerTableProps> = ({ report
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50/80 text-slate-500 font-semibold border-b border-slate-100 uppercase tracking-wider text-sm">
               <tr>
-                <th className="py-3 px-4">Date / Bill #</th>
+                <th className="py-3 px-4">Date / Invoice #</th>
                 <th className="py-3 px-4">Supplier & GSTIN</th>
                 <th className="py-3 px-4 text-right">Taxable Val</th>
                 <th className="py-3 px-4 text-right">CGST</th>

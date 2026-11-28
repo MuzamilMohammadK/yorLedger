@@ -89,7 +89,7 @@ export const HistoryPage: React.FC = () => {
   const field = 'w-full h-12 px-3 rounded-xl border-2 border-slate-200 bg-white text-base focus:border-indigo-600 focus:outline-none';
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
+    <div className="md:flex-1 md:min-h-0 flex flex-col gap-3 md:overflow-hidden">
       <div className="shrink-0 space-y-3">
         <h1 className="text-2xl font-bold text-slate-900">{t('nav_history')}</h1>
 
