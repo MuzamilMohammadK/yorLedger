@@ -119,6 +119,35 @@ npm test        # shared domain tests
 npm run dev     # http://localhost:5173
 ```
 
+`npm run dev` creates `web/.env.development.local` from `web/.env.production` on first run, so the local app talks to
+the **live** Firebase project (real data). To work against the emulators instead, set `VITE_USE_EMULATORS=true`.
+
+### Run every check locally (same as CI)
+
+Needs Java 17+ for the Firebase emulators (macOS: `brew install openjdk@21`, then
+`export JAVA_HOME=/opt/homebrew/opt/openjdk@21 PATH=$JAVA_HOME/bin:$PATH`).
+
+```bash
+node scripts/check-import-casing.mjs
+npm test                                            # shared unit tests
+npx tsc -p web/tsconfig.json --noEmit               # type-check
+npm run build                                       # production build
+npx playwright install chromium                     # once
+
+# start the emulators in a second terminal and leave them running
+npx firebase-tools@15.34.1 emulators:start --only auth,firestore --project demo-yorledger
+
+node --test tests/rules/rules.test.mjs              # Firestore rules
+VITE_USE_EMULATORS=true VITE_FIREBASE_API_KEY=demo-key VITE_FIREBASE_AUTH_DOMAIN=demo-yorledger.firebaseapp.com \
+  VITE_FIREBASE_PROJECT_ID=demo-yorledger VITE_FIREBASE_APP_ID=1:1:web:1 npm run build
+npx playwright test -c tests/e2e/playwright.party.config.ts
+npx playwright test -c tests/e2e/playwright.mobile.config.ts
+npx playwright test -c tests/e2e/playwright.config.ts   # full journey + GST network / looms / admin
+```
+
+Screenshots of every screen land in `test-results/screens/`. Rebuild with `npm run build` (without the emulator
+variables) before deploying, so `web/dist` points at the live project again.
+
 `web/.env.production` holds the Firebase web config. It identifies the project and is not a secret;
 access is controlled by `firestore.rules`.
 
