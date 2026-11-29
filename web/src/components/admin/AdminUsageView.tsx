@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { RefreshCw, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { AdminDataQualityReport, AdminRole, AdminUsageSnapshot } from '@yorbalance/shared';
 import { adminApi } from '../../lib/adminApi';
+import { canActOnShops } from '@yorbalance/shared';
 
 export const AdminUsageView: React.FC<{ adminRole: AdminRole | null }> = ({ adminRole }) => {
   const [usage, setUsage] = useState<AdminUsageSnapshot | null>(null);
@@ -10,7 +11,7 @@ export const AdminUsageView: React.FC<{ adminRole: AdminRole | null }> = ({ admi
   const [busyQuality, setBusyQuality] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const canRun = adminRole === 'super_admin' || adminRole === 'support';
+  const canRun = canActOnShops(adminRole);
 
   useEffect(() => {
     Promise.all([adminApi.getUsageStats(), adminApi.getDataQuality()])
@@ -93,19 +94,19 @@ export const AdminUsageView: React.FC<{ adminRole: AdminRole | null }> = ({ admi
           <>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                <p className="text-xs font-bold uppercase text-slate-500">Total documents</p>
+                <p className="text-xs font-bold text-slate-500">Total documents</p>
                 <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">{usage.total_documents}</p>
                 <p className="mt-1 text-xs text-slate-500">Weekly growth: {usage.weekly_growth_pct}%</p>
               </div>
               <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                <p className="text-xs font-bold uppercase text-slate-500">Estimated DB size</p>
+                <p className="text-xs font-bold text-slate-500">Estimated DB size</p>
                 <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">{usage.estimated_db_mb} MB</p>
                 <p className="mt-1 text-xs text-slate-500">
                   Limit: {usage.limits.db_limit_mb} MB ({dbPct}%)
                 </p>
               </div>
               <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                <p className="text-xs font-bold uppercase text-slate-500">Reads / Writes today</p>
+                <p className="text-xs font-bold text-slate-500">Reads / Writes today</p>
                 <p className="mt-1 text-xl font-extrabold tabular-nums text-slate-900">
                   {usage.reads_today} / {usage.writes_today}
                 </p>
@@ -114,7 +115,7 @@ export const AdminUsageView: React.FC<{ adminRole: AdminRole | null }> = ({ admi
                 </p>
               </div>
               <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                <p className="text-xs font-bold uppercase text-slate-500">Storage &amp; Forecast</p>
+                <p className="text-xs font-bold text-slate-500">Storage &amp; Forecast</p>
                 <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">{usage.storage_used_mb} MB</p>
                 <p className="mt-1 text-xs text-slate-500">
                   {usage.forecast_days_to_limit !== null ? `Limit reached in ~${usage.forecast_days_to_limit} days` : 'Growth stable'}
@@ -129,7 +130,7 @@ export const AdminUsageView: React.FC<{ adminRole: AdminRole | null }> = ({ admi
                   <h3 className="text-sm font-bold text-slate-900">Documents per collection</h3>
                 </div>
                 <table className="w-full text-left border-collapse text-[13px]">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase font-bold text-slate-500">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
                     <tr>
                       <th className="px-4 py-2">Collection</th>
                       <th className="px-4 py-2 text-right">Documents</th>
@@ -154,7 +155,7 @@ export const AdminUsageView: React.FC<{ adminRole: AdminRole | null }> = ({ admi
                   <h3 className="text-sm font-bold text-slate-900">Top 10 shops by data volume</h3>
                 </div>
                 <table className="w-full text-left border-collapse text-[13px]">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase font-bold text-slate-500">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
                     <tr>
                       <th className="px-4 py-2">Shop</th>
                       <th className="px-4 py-2 text-right">Bills</th>
@@ -215,7 +216,7 @@ export const AdminUsageView: React.FC<{ adminRole: AdminRole | null }> = ({ admi
                 { label: 'Tally mismatches', val: quality.tally_mismatch_count }
               ].map(k => (
                 <div key={k.label} className="bg-white rounded-2xl border border-slate-200 p-3.5">
-                  <p className="text-[11px] font-bold uppercase text-slate-500">{k.label}</p>
+                  <p className="text-[11px] font-bold text-slate-500">{k.label}</p>
                   <p className={`mt-1 text-xl font-extrabold tabular-nums ${k.val > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
                     {k.val}
                   </p>

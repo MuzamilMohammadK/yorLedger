@@ -1,6 +1,6 @@
 import React from 'react';
 import { PurchaseLedgerReport, formatINR } from '@yorbalance/shared';
-import { ShoppingBag, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ShieldCheck } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { StatusBadge } from '../ui/StatusBadge';
 
@@ -23,10 +23,7 @@ export const PurchaseLedgerTable: React.FC<PurchaseLedgerTableProps> = ({ report
   if (!report || report.items.length === 0) {
     return (
       <div className="bg-white rounded-3xl p-12 border border-slate-200 text-center space-y-3">
-        <div className="w-12 h-12 rounded-2xl bg-slate-50 text-slate-400 flex items-center justify-center mx-auto">
-          <ShoppingBag className="w-6 h-6" />
-        </div>
-        <h3 className="tabular-nums text-base font-bold text-slate-800">No Purchase Bills Recorded</h3>
+        <h3 className="tabular-nums text-base font-bold text-slate-800">No purchase bills recorded</h3>
         <p className="text-sm text-slate-500 max-w-sm mx-auto">
           There are no purchase transactions matching the selected date range or filter criteria.
         </p>
@@ -41,7 +38,7 @@ export const PurchaseLedgerTable: React.FC<PurchaseLedgerTableProps> = ({ report
       {/* Summary KPI Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-slate-400 block">Total Purchases</span>
+          <span className="text-sm font-bold text-slate-400 block">Total purchases</span>
           <span className="tabular-nums text-base font-bold text-slate-900 block mt-0.5">
             {formatINR(totals.total_purchase_value, true)}
           </span>
@@ -49,31 +46,31 @@ export const PurchaseLedgerTable: React.FC<PurchaseLedgerTableProps> = ({ report
         </div>
 
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-slate-400 block">Taxable Base</span>
+          <span className="text-sm font-bold text-slate-400 block">Taxable base</span>
           <span className="tabular-nums text-base font-bold text-slate-800 block mt-0.5">
             {formatINR(totals.total_taxable_value, true)}
           </span>
-          <span className="text-sm text-slate-500">Net Base</span>
+          <span className="text-sm text-slate-500">Net base</span>
         </div>
 
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-slate-400 block">Input CGST</span>
+          <span className="text-sm font-bold text-slate-400 block">Input CGST</span>
           <span className="font-mono text-sm font-semibold text-slate-700 block mt-0.5">
             {formatINR(totals.total_cgst, true)}
           </span>
-          <span className="text-sm text-slate-400">Central Tax</span>
+          <span className="text-sm text-slate-400">Central tax</span>
         </div>
 
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-slate-400 block">Input SGST</span>
+          <span className="text-sm font-bold text-slate-400 block">Input SGST</span>
           <span className="font-mono text-sm font-semibold text-slate-700 block mt-0.5">
             {formatINR(totals.total_sgst, true)}
           </span>
-          <span className="text-sm text-slate-400">State Tax</span>
+          <span className="text-sm text-slate-400">State tax</span>
         </div>
 
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-slate-400 block">Input IGST</span>
+          <span className="text-sm font-bold text-slate-400 block">Input IGST</span>
           <span className="font-mono text-sm font-semibold text-slate-700 block mt-0.5">
             {formatINR(totals.total_igst, true)}
           </span>
@@ -81,15 +78,15 @@ export const PurchaseLedgerTable: React.FC<PurchaseLedgerTableProps> = ({ report
         </div>
 
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-rose-500 block">Returns Deducted</span>
+          <span className="text-sm font-bold text-rose-500 block">Returns deducted</span>
           <span className="font-mono text-sm font-semibold text-rose-600 block mt-0.5">
             -{formatINR(totals.total_returns, true)}
           </span>
-          <span className="text-sm text-slate-400">Credit Notes</span>
+          <span className="text-sm text-slate-400">Credit notes</span>
         </div>
 
         <div className="bg-emerald-50/70 p-3.5 rounded-2xl border border-emerald-200/80 shadow-xs col-span-2 sm:col-span-1">
-          <span className="text-sm font-bold uppercase tracking-wider text-emerald-800 block flex items-center gap-1">
+          <span className="text-sm font-bold text-emerald-800 block flex items-center gap-1">
             <ShieldCheck className="w-3 h-3 text-emerald-600" /> Eligible ITC
           </span>
           <span className="tabular-nums text-base font-bold text-emerald-700 block mt-0.5">
@@ -103,7 +100,7 @@ export const PurchaseLedgerTable: React.FC<PurchaseLedgerTableProps> = ({ report
       <div className="hidden md:block bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
-            <h3 className="tabular-nums text-sm font-bold text-slate-900">Purchase Invoices & Input Tax Register</h3>
+            <h3 className="tabular-nums text-sm font-bold text-slate-900">Purchase bills and input GST</h3>
             <p className="text-sm text-slate-500">Itemized supplier bills, tax heads, returns adjustment and claimable ITC.</p>
           </div>
           <span className="text-sm font-semibold text-slate-500 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
@@ -113,15 +110,15 @@ export const PurchaseLedgerTable: React.FC<PurchaseLedgerTableProps> = ({ report
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50/80 text-slate-500 font-semibold border-b border-slate-100 uppercase tracking-wider text-sm">
+            <thead className="bg-slate-50/80 text-slate-500 font-semibold border-b border-slate-100 text-sm">
               <tr>
                 <th className="py-3 px-4">Date / Invoice #</th>
                 <th className="py-3 px-4">Supplier & GSTIN</th>
-                <th className="py-3 px-4 text-right">Taxable Val</th>
+                <th className="py-3 px-4 text-right">Taxable val</th>
                 <th className="py-3 px-4 text-right">CGST</th>
                 <th className="py-3 px-4 text-right">SGST</th>
                 <th className="py-3 px-4 text-right">IGST</th>
-                <th className="py-3 px-4 text-right">Net Bill</th>
+                <th className="py-3 px-4 text-right">Net bill</th>
                 <th className="py-3 px-4 text-right">Returns</th>
                 <th className="py-3 px-4 text-right">Eligible ITC</th>
                 <th className="py-3 px-4 text-center">Status</th>
@@ -231,15 +228,15 @@ export const PurchaseLedgerTable: React.FC<PurchaseLedgerTableProps> = ({ report
 
             <div className="grid grid-cols-2 gap-2 text-sm pt-1 border-t border-slate-100">
               <div>
-                <span className="text-sm text-slate-400 block">Taxable Base</span>
+                <span className="text-sm text-slate-400 block">Taxable base</span>
                 <span className="font-mono font-medium text-slate-800">{formatINR(item.taxable_value, true)}</span>
               </div>
               <div>
-                <span className="text-sm text-slate-400 block">Total Tax</span>
+                <span className="text-sm text-slate-400 block">Total tax</span>
                 <span className="font-mono font-medium text-slate-800">{formatINR(item.total_gst, true)}</span>
               </div>
               <div>
-                <span className="text-sm text-slate-400 block">Net Amount</span>
+                <span className="text-sm text-slate-400 block">Net amount</span>
                 <span className="font-mono font-bold text-slate-900">{formatINR(item.net_purchase_amount, true)}</span>
               </div>
               <div>

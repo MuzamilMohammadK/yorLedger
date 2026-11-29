@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Loader2, AlertTriangle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { ShopDocumentType, getStateByCode, normalizePhone, validateGSTIN, validatePinCode } from '@yorbalance/shared';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../i18n';
-import { ApiError } from '../lib/api';
+import { ApiError, api } from '../lib/api';
 import { DocumentUploader, DocSlotState, uploadsOf } from '../components/verification/DocumentUploader';
 
 const GST_RATES = [0, 5, 12, 18, 28];
@@ -26,6 +26,16 @@ export const RegisterShopPage: React.FC = () => {
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  // Live "already registered" check. Hooks must stay above the early return below.
+  const gstValid = f.gstin.length === 15 && validateGSTIN(f.gstin).valid;
+  const [taken, setTaken] = useState<{ gstin: string; shop_name?: string } | null>(null);
+  useEffect(() => {
+    if (!gstValid) { setTaken(null); return; }
+    let alive = true;
+    api.gstinAvailability(f.gstin).then(r => { if (alive) setTaken(r.free ? null : { gstin: f.gstin, shop_name: r.shop_name }); });
+    return () => { alive = false; };
+  }, [f.gstin, gstValid]);
+
   if (shop) return <Navigate to={shop.status === 'APPROVED' ? '/dashboard' : '/pending-approval'} replace />;
 
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
@@ -38,6 +48,7 @@ export const RegisterShopPage: React.FC = () => {
     if (!f.owner_name.trim()) e.owner_name = t('required');
     const g = validateGSTIN(f.gstin);
     if (!g.valid) e.gstin = g.error ?? t('required');
+    else if (taken?.gstin === f.gstin) e.gstin = 'This GSTIN is already registered';
     if (!normalizePhone(f.mobile)) e.mobile = t('required');
     if (!f.address.trim()) e.address = t('required');
     if (f.pin_code && !validatePinCode(f.pin_code)) e.pin_code = t('pin');
@@ -101,9 +112,15 @@ export const RegisterShopPage: React.FC = () => {
           {L({ k: 'gstin', label: t('gstin'), children: (<>
             <input value={f.gstin} maxLength={15} placeholder="29ABCDE1234F1Z5"
               onChange={e => setF({ ...f, gstin: e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '') })}
-              className={`${field} font-mono uppercase`} />
+              className={`${field} font-mono`} />
           </>) })}
-          {gst?.valid && (
+          {gst?.valid && taken?.gstin === f.gstin && (
+            <p role="alert" className="-mt-2 text-sm font-semibold text-rose-700">
+              This GSTIN is already registered on YorLedger{taken.shop_name ? ` (${taken.shop_name})` : ''}. One GSTIN can have one shop.
+              Sign in with that account instead, or contact support if this is your GSTIN.
+            </p>
+          )}
+          {gst?.valid && taken?.gstin !== f.gstin && (
             <p className="-mt-2 text-sm font-semibold text-emerald-700 flex items-center gap-1">
               <CheckCircle2 className="w-4 h-4" /> {t('gstin_ok', { state: getStateByCode(gst.stateCode!)?.name ?? '' })}
             </p>

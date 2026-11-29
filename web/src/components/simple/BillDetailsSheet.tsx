@@ -296,7 +296,7 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
             </div>
             {/* Owner public QR / link controls */}
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase text-slate-500">Public invoice link</span>
+              <span className="text-xs font-bold text-slate-500">Public invoice link</span>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"

@@ -278,27 +278,27 @@ export const PolishingView: React.FC<Props> = ({ data, filter, onFilterChange, o
       {/* 6 KPI Tiles */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
-          <span className="text-[11px] font-bold uppercase text-slate-500">Entries</span>
+          <span className="text-[11px] font-bold text-slate-500">Entries</span>
           <p className="mt-1 text-xl font-extrabold text-slate-900 tabular-nums">{totalEntries}</p>
         </div>
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
-          <span className="text-[11px] font-bold uppercase text-slate-500">Sarees sent</span>
+          <span className="text-[11px] font-bold text-slate-500">Sarees sent</span>
           <p className="mt-1 text-xl font-extrabold text-slate-900 tabular-nums">{totalSent}</p>
         </div>
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
-          <span className="text-[11px] font-bold uppercase text-slate-500">Pending</span>
+          <span className="text-[11px] font-bold text-slate-500">Pending</span>
           <p className="mt-1 text-xl font-extrabold text-amber-700 tabular-nums">{totalPending}</p>
         </div>
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
-          <span className="text-[11px] font-bold uppercase text-slate-500">Total charges</span>
+          <span className="text-[11px] font-bold text-slate-500">Total charges</span>
           <p className="mt-1 text-xl font-extrabold text-slate-900 tabular-nums">{formatPaiseToINR(totalCharges, true)}</p>
         </div>
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
-          <span className="text-[11px] font-bold uppercase text-slate-500">Paid</span>
+          <span className="text-[11px] font-bold text-slate-500">Paid</span>
           <p className="mt-1 text-xl font-extrabold text-emerald-700 tabular-nums">{formatPaiseToINR(totalPaid, true)}</p>
         </div>
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
-          <span className="text-[11px] font-bold uppercase text-slate-500">Payable</span>
+          <span className="text-[11px] font-bold text-slate-500">Payable</span>
           <p className={`mt-1 text-xl font-extrabold tabular-nums ${totalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
             {formatPaiseToINR(totalOutstanding, true)}
           </p>
@@ -393,7 +393,7 @@ export const PolishingView: React.FC<Props> = ({ data, filter, onFilterChange, o
             placeholder="Reason for voiding..."
             className="flex-1 min-w-[180px] h-9 px-3 rounded-lg border border-rose-300 bg-white text-xs"
           />
-          <button type="button" disabled={busy} onClick={confirmVoid} className="h-9 px-3 rounded-lg bg-rose-700 text-white text-xs font-bold">Confirm Void</button>
+          <button type="button" disabled={busy} onClick={confirmVoid} className="h-9 px-3 rounded-lg bg-rose-700 text-white text-xs font-bold">Confirm void</button>
           <button type="button" onClick={() => setVoidTarget(null)} className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs">Cancel</button>
         </div>
       )}
@@ -403,7 +403,7 @@ export const PolishingView: React.FC<Props> = ({ data, filter, onFilterChange, o
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase font-bold text-slate-500">
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
                 <th className="px-3 py-2.5 whitespace-nowrap">Date</th>
                 <th className="px-3 py-2.5">Person</th>
                 <th className="px-3 py-2.5">Item</th>
@@ -527,7 +527,7 @@ export const PolishingView: React.FC<Props> = ({ data, filter, onFilterChange, o
                     {isExpanded && (
                       <tr className="bg-slate-50/80">
                         <td colSpan={11} className="px-6 py-3">
-                          <p className="text-[11px] font-bold uppercase text-slate-500 mb-1.5">
+                          <p className="text-[11px] font-bold text-slate-500 mb-1.5">
                             Payments recorded for {e.person_name}
                           </p>
                           {personPayments.length === 0 ? (
@@ -559,7 +559,7 @@ export const PolishingView: React.FC<Props> = ({ data, filter, onFilterChange, o
       {addBatchOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-md bg-white rounded-3xl p-6 space-y-4">
-            <h3 className="text-lg font-bold text-slate-900">Send Sarees to Polish</h3>
+            <h3 className="text-lg font-bold text-slate-900">Send sarees to polish</h3>
             {error && <p className="text-xs text-rose-700 bg-rose-50 p-2 rounded-lg">{error}</p>}
             <form onSubmit={handleSend} className="space-y-3">
               <label className="block text-xs font-bold text-slate-700">Polisher Name
@@ -604,7 +604,7 @@ export const PolishingView: React.FC<Props> = ({ data, filter, onFilterChange, o
               </label>
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setReceiveEntry(null)} className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Cancel</button>
-                <button type="submit" disabled={busy} className="px-4 py-2 rounded-xl bg-indigo-700 text-white text-xs font-bold">Save Receive</button>
+                <button type="submit" disabled={busy} className="px-4 py-2 rounded-xl bg-indigo-700 text-white text-xs font-bold">Save receive</button>
               </div>
             </form>
           </div>
@@ -663,7 +663,7 @@ export const PolishingView: React.FC<Props> = ({ data, filter, onFilterChange, o
 
               {payModal.is_bulk && bulkAllocationPreview.length > 0 && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
-                  <p className="text-[11px] font-bold uppercase text-slate-500">Oldest-first allocation breakdown</p>
+                  <p className="text-[11px] font-bold text-slate-500">Oldest-first allocation breakdown</p>
                   <div className="max-h-32 overflow-y-auto space-y-1">
                     {bulkAllocationPreview.map(r => (
                       <div key={r.id} className="flex items-center justify-between text-xs text-slate-700">
@@ -677,7 +677,7 @@ export const PolishingView: React.FC<Props> = ({ data, filter, onFilterChange, o
 
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setPayModal(null)} className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold">Cancel</button>
-                <button type="submit" disabled={busy} className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold">Record Payment</button>
+                <button type="submit" disabled={busy} className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold">Record payment</button>
               </div>
             </form>
           </div>

@@ -155,7 +155,7 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Total Staff Members</span>
+          <span className="text-xs font-semibold text-slate-500 block">Total staff members</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-extrabold text-slate-900">{totalStaff}</span>
             <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">{activeStaff} active</span>
@@ -163,7 +163,7 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Total Advances Paid</span>
+          <span className="text-xs font-semibold text-slate-500 block">Total advances paid</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-extrabold text-amber-600">{formatPaiseToINR(totalAdvancesPaise)}</span>
             <span className="text-xs font-medium text-slate-500">to be adjusted</span>
@@ -171,7 +171,7 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Estimated Pending Salary</span>
+          <span className="text-xs font-semibold text-slate-500 block">Estimated pending salary</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-xl sm:text-2xl font-extrabold text-slate-900">{formatPaiseToINR(totalPendingSalaryPaise)}</span>
             <span className="text-xs font-medium text-slate-500">after advances</span>
@@ -179,7 +179,7 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Roles Represented</span>
+          <span className="text-xs font-semibold text-slate-500 block">Roles</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-extrabold text-brand-900">
               {new Set(staff.map(s => s.staff.role)).size}
@@ -191,7 +191,7 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
 
       {/* Action Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-        <h4 className="text-base font-bold text-slate-900">Staff Register & Payroll</h4>
+        <h4 className="text-base font-bold text-slate-900">Staff and pay</h4>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -208,7 +208,7 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
             className="h-11 px-4 rounded-xl bg-brand-900 hover:bg-brand-950 text-white text-sm font-bold flex items-center gap-2 shadow-sm transition-colors"
           >
             <Plus className="w-4 h-4" />
-            <span>Add Staff</span>
+            <span>Add staff</span>
           </button>
         </div>
       </div>
@@ -222,11 +222,11 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase tracking-wider">
-                <th className="py-3.5 px-4">Staff Name</th>
+              <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-bold text-slate-600 ">
+                <th className="py-3.5 px-4">Staff name</th>
                 <th className="py-3.5 px-3">Role</th>
                 <th className="py-3.5 px-3">Wage / Salary Rate</th>
-                <th className="py-3.5 px-3">Joined On</th>
+                <th className="py-3.5 px-3">Joined on</th>
                 <th className="py-3.5 px-3 text-center">Today</th>
                 <th className="py-3.5 px-3 text-right">Present (This Mo.)</th>
                 <th className="py-3.5 px-3 text-right">Advances (This Mo.)</th>
@@ -309,9 +309,9 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
 
       {/* Add Staff Modal */}
       {addStaffOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 max-h-[90dvh] overflow-y-auto">
-            <h3 className="text-xl font-bold text-slate-900 mb-1">Add Staff Member</h3>
+            <h3 className="text-xl font-bold text-slate-900 mb-1">Add staff member</h3>
             <p className="text-xs text-slate-500 mb-4">Register in-house masters, helpers, salesmen, and weavers.</p>
 
             {error && (
@@ -322,7 +322,7 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
 
             <form onSubmit={handleCreateStaff} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Full Name</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Full name</label>
                 <input
                   type="text"
                   required
@@ -335,7 +335,7 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Role / Job Title</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Role / Job Title</label>
                   <input
                     type="text"
                     required
@@ -347,7 +347,7 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Phone Number</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Phone number</label>
                   <input
                     type="tel"
                     placeholder="10-digit mobile"
@@ -360,20 +360,20 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Wage / Salary Type</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Wage / Salary Type</label>
                   <select
                     value={staffForm.wage_type}
                     onChange={e => setStaffForm({ ...staffForm, wage_type: e.target.value as StaffWageType })}
                     className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm focus:border-brand-700 focus:outline-none"
                   >
-                    <option value="MONTHLY">Monthly Salary</option>
-                    <option value="DAILY">Daily Wage</option>
-                    <option value="PIECE_RATE">Piece Rate</option>
+                    <option value="MONTHLY">Monthly salary</option>
+                    <option value="DAILY">Daily wage</option>
+                    <option value="PIECE_RATE">Piece rate</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Amount (₹)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Amount (₹)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -388,7 +388,7 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Joining Date</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Joining date</label>
                 <input
                   type="date"
                   required
@@ -421,9 +421,9 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
 
       {/* Record Attendance / Advance Modal */}
       {recordActionOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 max-h-[90dvh] overflow-y-auto">
-            <h3 className="text-xl font-bold text-slate-900 mb-1">Record Staff Action</h3>
+            <h3 className="text-xl font-bold text-slate-900 mb-1">Record staff action</h3>
             <p className="text-xs text-slate-500 mb-4">Mark daily attendance or record wage advance payment.</p>
 
             {error && (
@@ -434,7 +434,7 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
 
             <form onSubmit={handleRecordAction} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Staff Member</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Staff member</label>
                 <select
                   required
                   value={recordForm.staff_id}
@@ -452,20 +452,20 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Record Type</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Record type</label>
                   <select
                     value={recordForm.record_type}
                     onChange={e => setRecordForm({ ...recordForm, record_type: e.target.value as StaffRecordType })}
                     className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm focus:border-brand-700 focus:outline-none"
                   >
                     <option value="ATTENDANCE">Attendance</option>
-                    <option value="ADVANCE">Advance Paid</option>
-                    <option value="SALARY_PAY">Salary Settlement</option>
+                    <option value="ADVANCE">Advance paid</option>
+                    <option value="SALARY_PAY">Salary settlement</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Date</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Date</label>
                   <input
                     type="date"
                     required
@@ -478,20 +478,20 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
 
               {recordForm.record_type === 'ATTENDANCE' ? (
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Attendance Status</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Attendance status</label>
                   <select
                     value={recordForm.attendance_status}
                     onChange={e => setRecordForm({ ...recordForm, attendance_status: e.target.value as any })}
                     className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm focus:border-brand-700 focus:outline-none"
                   >
-                    <option value="PRESENT">Full Day Present</option>
-                    <option value="HALF_DAY">Half Day</option>
+                    <option value="PRESENT">Full day present</option>
+                    <option value="HALF_DAY">Half day</option>
                     <option value="ABSENT">Absent</option>
                   </select>
                 </div>
               ) : (
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Amount (₹)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Amount (₹)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -506,7 +506,7 @@ export const StaffView: React.FC<Props> = ({ staff, onRefresh }) => {
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Notes</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Notes</label>
                 <textarea
                   rows={2}
                   placeholder="Optional notes or remarks"

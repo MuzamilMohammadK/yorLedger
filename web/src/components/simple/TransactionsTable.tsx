@@ -56,7 +56,7 @@ export const TransactionsTable: React.FC<{
   };
 
   const rs = (p?: number) => (p === undefined ? '—' : formatPaiseToINR(p, true));
-  const thCls = 'py-2 px-3 text-left text-[11px] uppercase font-bold tracking-wider text-slate-500 whitespace-nowrap bg-slate-50 sticky top-0 z-20 shadow-[0_1px_0_0_#e2e8f0]';
+  const thCls = 'py-2 px-3 text-left text-[11px] font-bold tracking-wider text-slate-500 whitespace-nowrap bg-slate-50 sticky top-0 z-20 shadow-[0_1px_0_0_#e2ddd2]';
   const tdCls = 'py-2 px-3 text-[13px] text-slate-900 align-middle';
 
   return (

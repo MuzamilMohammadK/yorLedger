@@ -129,6 +129,7 @@ const Harness: React.FC = () => {
         loginWithEmail: async () => { },
         loginWithGoogle: async () => { },
         loginAsAdmin: async () => { },
+        loginAsAdminWithGoogle: async () => { },
         registerShop: async () => { },
         sendResetEmail: async () => { },
         logout: async () => { },

@@ -10,6 +10,8 @@ import { AdminUsageView } from '../components/admin/AdminUsageView';
 import { AdminAuditView } from '../components/admin/AdminAuditView';
 import { AdminAnnouncementsView } from '../components/admin/AdminAnnouncementsView';
 import { AdminSettingsView } from '../components/admin/AdminSettingsView';
+import { AdminRiskView } from '../components/admin/AdminRiskView';
+import { AdminTeamView } from '../components/admin/AdminTeamView';
 
 export const AdminDashboardPage: React.FC = () => {
   const { user, adminRole, logout } = useAuth();
@@ -51,6 +53,8 @@ export const AdminDashboardPage: React.FC = () => {
           onClearOpenShop={() => setOpenShopId(null)}
         />
       )}
+      {activeTab === 'risk' && <AdminRiskView onOpenShop={handleOpenShop} />}
+      {activeTab === 'team' && <AdminTeamView adminRole={adminRole} myEmail={user?.email ?? ''} />}
       {activeTab === 'users' && <AdminUsersView adminRole={adminRole} />}
       {activeTab === 'health' && <AdminHealthView />}
       {activeTab === 'usage' && <AdminUsageView adminRole={adminRole} />}

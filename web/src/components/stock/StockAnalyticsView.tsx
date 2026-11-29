@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Printer, BarChart3, TrendingUp, Layers, Sparkles, Scale, Filter } from 'lucide-react';
+import { Download, Printer, Filter } from 'lucide-react';
 import { StockProductionAnalysis, formatPaiseToINR, toCsv } from '@yorbalance/shared';
 import {
   ResponsiveContainer,
@@ -78,7 +78,7 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
       {/* Date Filter & Export Bar */}
       <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
             <Filter className="w-4 h-4 text-brand-900" />
             <span>Analysis Period:</span>
           </div>
@@ -114,7 +114,7 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
             className="h-10 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-2 shadow-sm transition-colors"
           >
             <Printer className="w-4 h-4" />
-            <span>Print Report</span>
+            <span>Print report</span>
           </button>
         </div>
       </div>
@@ -122,7 +122,7 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
       {/* 5 Core Metric Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
         <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Total Stock Value</span>
+          <span className="text-xs font-semibold text-slate-500 block">Total stock value</span>
           <span className="text-xl sm:text-2xl font-extrabold text-brand-900 block mt-2">
             {formatPaiseToINR(analysis.stock_value_paise)}
           </span>
@@ -130,7 +130,7 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
         </div>
 
         <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Sarees in Stock</span>
+          <span className="text-xs font-semibold text-slate-500 block">Sarees in stock</span>
           <span className="text-xl sm:text-2xl font-extrabold text-slate-900 block mt-2">
             {analysis.sarees_in_stock}
           </span>
@@ -138,7 +138,7 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
         </div>
 
         <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">With Weavers</span>
+          <span className="text-xs font-semibold text-slate-500 block">With weavers</span>
           <span className="text-xl sm:text-2xl font-extrabold text-amber-600 block mt-2">
             ~{analysis.sarees_with_weavers}
           </span>
@@ -146,7 +146,7 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
         </div>
 
         <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">At Polishing</span>
+          <span className="text-xs font-semibold text-slate-500 block">At polishing</span>
           <span className="text-xl sm:text-2xl font-extrabold text-orange-600 block mt-2">
             {analysis.sarees_at_polishing}
           </span>
@@ -154,7 +154,7 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
         </div>
 
         <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm col-span-2 sm:col-span-1">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Raw Material</span>
+          <span className="text-xs font-semibold text-slate-500 block">Raw material</span>
           <span className="text-xl sm:text-2xl font-extrabold text-slate-900 block mt-2">
             {analysis.raw_material_balance_kg.toFixed(2)} kg
           </span>
@@ -172,7 +172,7 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
             ['Yarn on own looms', `${(analysis.yarn_on_looms_kg ?? 0).toFixed(2)} kg`, 'not yet woven']
           ].map(([l, v, sub]) => (
             <div key={l} className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">{l}</span>
+              <span className="text-xs font-semibold text-slate-500 block">{l}</span>
               <span className="text-xl sm:text-2xl font-extrabold text-slate-900 block mt-2">{v}</span>
               <span className="text-[11px] text-slate-400 mt-1 block">{sub}</span>
             </div>
@@ -185,26 +185,23 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
         <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h4 className="text-base font-bold text-slate-900">Purchases vs Production vs Sales</h4>
+              <h4 className="text-base font-bold text-slate-900">Purchases vs production vs sales</h4>
               <p className="text-xs text-slate-500">6-month saree volume trends</p>
-            </div>
-            <div className="w-8 h-8 rounded-xl bg-brand-50 text-brand-900 flex items-center justify-center">
-              <BarChart3 className="w-4 h-4" />
             </div>
           </div>
           <div className="h-64 sm:h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={analysis.monthly_comparison} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#efebe3" />
+                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#7a7264' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 12, fill: '#7a7264' }} axisLine={false} tickLine={false} />
                 <Tooltip
-                  contentStyle={{ backgroundColor: '#ffffff', borderRadius: '12px', borderColor: '#e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
+                  contentStyle={{ backgroundColor: '#ffffff', borderRadius: '12px', borderColor: '#e2ddd2', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
                 />
                 <Legend iconType="circle" wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
-                <Bar dataKey="purchased" name="Purchased" fill="#0284c7" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="produced" name="Produced (Weaver)" fill="#059669" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="sold" name="Sold" fill="#d97706" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="purchased" name="Purchased" fill="#476a93" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="produced" name="Produced (Weaver)" fill="#2d6b44" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="sold" name="Sold" fill="#90691b" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -214,11 +211,8 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
         <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h4 className="text-base font-bold text-slate-900">Polishing Cost by Person</h4>
+              <h4 className="text-base font-bold text-slate-900">Polishing cost by person</h4>
               <p className="text-xs text-slate-500">Total charge in ₹ per polishing artisan</p>
-            </div>
-            <div className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center">
-              <Sparkles className="w-4 h-4" />
             </div>
           </div>
           <div className="h-64 sm:h-72 w-full">
@@ -229,14 +223,14 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={analysis.polishing_cost_by_person} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis dataKey="person" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#efebe3" />
+                  <XAxis dataKey="person" tick={{ fontSize: 12, fill: '#7a7264' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 12, fill: '#7a7264' }} axisLine={false} tickLine={false} />
                   <Tooltip
                     formatter={(val: any) => [`₹${Number(val).toLocaleString('en-IN')}`, 'Cost']}
-                    contentStyle={{ backgroundColor: '#ffffff', borderRadius: '12px', borderColor: '#e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
+                    contentStyle={{ backgroundColor: '#ffffff', borderRadius: '12px', borderColor: '#e2ddd2', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
                   />
-                  <Bar dataKey="cost_rupees" name="Polishing Cost (₹)" fill="#ea580c" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="cost_rupees" name="Polishing Cost (₹)" fill="#9f3728" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -250,9 +244,6 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
               <h4 className="text-base font-bold text-slate-900">Raw Material Issued per Weaver (kg)</h4>
               <p className="text-xs text-slate-500">Distribution of silk yarn & materials across weavers</p>
             </div>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
-              <Scale className="w-4 h-4" />
-            </div>
           </div>
           <div className="h-64 sm:h-72 w-full">
             {analysis.raw_material_by_weaver.length === 0 ? (
@@ -262,14 +253,14 @@ export const StockAnalyticsView: React.FC<Props> = ({ analysis, filter, onFilter
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={analysis.raw_material_by_weaver} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis dataKey="weaver" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#efebe3" />
+                  <XAxis dataKey="weaver" tick={{ fontSize: 12, fill: '#7a7264' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 12, fill: '#7a7264' }} axisLine={false} tickLine={false} />
                   <Tooltip
                     formatter={(val: any) => [`${Number(val).toFixed(2)} kg`, 'Yarn Issued']}
-                    contentStyle={{ backgroundColor: '#ffffff', borderRadius: '12px', borderColor: '#e2e8f0', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
+                    contentStyle={{ backgroundColor: '#ffffff', borderRadius: '12px', borderColor: '#e2ddd2', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
                   />
-                  <Bar dataKey="kg" name="Yarn Issued (kg)" fill="#b45309" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="kg" name="Yarn Issued (kg)" fill="#745317" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}

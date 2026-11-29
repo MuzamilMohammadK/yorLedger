@@ -51,7 +51,7 @@ export const StockBalanceCard: React.FC<Props> = ({
     <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-2xl bg-white border border-slate-200 p-4">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Total sales amount</p>
+          <p className="text-xs font-bold text-slate-500">Total sales amount</p>
           <p className="mt-1 text-2xl font-extrabold text-slate-900 tabular-nums">
             {formatPaiseToINR(totals.total_paise, true)}
           </p>
@@ -61,19 +61,19 @@ export const StockBalanceCard: React.FC<Props> = ({
         </div>
 
         <div className="rounded-2xl bg-white border border-slate-200 p-4">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Sarees sold</p>
+          <p className="text-xs font-bold text-slate-500">Sarees sold</p>
           <p className="mt-1 text-2xl font-extrabold text-indigo-700 tabular-nums">{totals.qty}</p>
           <p className="mt-1 text-xs text-slate-500">Filtered bill lines</p>
         </div>
 
         <div className="rounded-2xl bg-white border border-slate-200 p-4">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Produced / received</p>
+          <p className="text-xs font-bold text-slate-500">Produced / received</p>
           <p className="mt-1 text-2xl font-extrabold text-emerald-700 tabular-nums">{totals.produced_qty}</p>
           <p className="mt-1 text-xs text-slate-500">Production + polish received</p>
         </div>
 
         <div className="rounded-2xl bg-white border border-slate-200 p-4">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Balance in stock</p>
+          <p className="text-xs font-bold text-slate-500">Balance in stock</p>
           <p className={`mt-1 text-2xl font-extrabold tabular-nums ${equation.book_balance < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
             {equation.book_balance}
           </p>
@@ -86,7 +86,7 @@ export const StockBalanceCard: React.FC<Props> = ({
       {showPurchases && purchaseTotals && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="rounded-2xl bg-white border border-slate-200 p-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Total purchase amount</p>
+            <p className="text-xs font-bold text-slate-500">Total purchase amount</p>
             <p className="mt-1 text-2xl font-extrabold text-slate-900 tabular-nums">
               {formatPaiseToINR(purchaseTotals.total_paise, true)}
             </p>
@@ -95,7 +95,7 @@ export const StockBalanceCard: React.FC<Props> = ({
             </p>
           </div>
           <div className="rounded-2xl bg-white border border-slate-200 p-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Sarees purchased</p>
+            <p className="text-xs font-bold text-slate-500">Sarees purchased</p>
             <p className="mt-1 text-2xl font-extrabold text-sky-700 tabular-nums">{purchaseTotals.qty}</p>
             <p className="mt-1 text-xs text-slate-500">Filtered purchase lines</p>
           </div>
@@ -134,7 +134,7 @@ export const StockBalanceCard: React.FC<Props> = ({
                 item.highlight ? 'bg-indigo-50 border-indigo-200' : 'bg-slate-50 border-slate-200/80'
               }`}
             >
-              <p className="text-[11px] font-bold uppercase text-slate-500">{item.label}</p>
+              <p className="text-[11px] font-bold text-slate-500">{item.label}</p>
               <p className={`mt-0.5 text-lg font-extrabold tabular-nums ${item.highlight ? 'text-indigo-800' : 'text-slate-900'}`}>
                 {item.val}
               </p>

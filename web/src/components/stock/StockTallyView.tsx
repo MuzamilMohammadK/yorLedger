@@ -224,7 +224,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Finished Saree Items</span>
+          <span className="text-xs font-semibold text-slate-500 block">Finished saree items</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-extrabold text-slate-900">{items.length}</span>
             <span className="text-xs font-medium text-slate-500">catalog types</span>
@@ -232,7 +232,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Total Sarees In Stock</span>
+          <span className="text-xs font-semibold text-slate-500 block">Total sarees in stock</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-extrabold text-brand-900">{totalFinishedSarees}</span>
             <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">{totalInHand} in-hand</span>
@@ -240,7 +240,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Stock Valuation</span>
+          <span className="text-xs font-semibold text-slate-500 block">Stock value</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-xl sm:text-2xl font-extrabold text-slate-900">{formatPaiseToINR(totalValuationPaise)}</span>
             <span className="text-xs font-medium text-slate-500">at cost</span>
@@ -248,7 +248,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Low Stock Alert</span>
+          <span className="text-xs font-semibold text-slate-500 block">Low stock alert</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className={`text-2xl sm:text-3xl font-extrabold ${lowStockCount > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
               {lowStockCount}
@@ -282,7 +282,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
             }`}
           >
             <AlertTriangle className="w-4 h-4 text-rose-500" />
-            <span>Low Stock</span>
+            <span>Low stock</span>
           </button>
 
           {items.length >= 2 && (
@@ -292,7 +292,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
               className="h-11 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold flex items-center gap-2 transition-colors"
             >
               <GitMerge className="w-4 h-4 text-indigo-600" />
-              <span>Merge Items</span>
+              <span>Merge items</span>
             </button>
           )}
 
@@ -302,14 +302,14 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
             className="h-11 px-4 rounded-xl bg-brand-900 hover:bg-brand-950 text-white text-sm font-bold flex items-center gap-2 shadow-sm transition-colors"
           >
             <Plus className="w-4 h-4" />
-            <span>Set Opening Stock</span>
+            <span>Set opening stock</span>
           </button>
         </div>
       </div>
 
       {/* Finished Stock Table (container-query responsive, zero horizontal scroll) */}
       <div className="stock-table-wrap bg-white rounded-2xl border border-slate-200 shadow-sm divide-y divide-slate-100">
-        <div className="stock-head bg-slate-50/80 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase tracking-wider">
+        <div className="stock-head bg-slate-50/80 border-b border-slate-200 text-xs font-bold text-slate-600 ">
           <div>Item Name</div>
           <div className="text-right">Opening</div>
           <div className="text-right">Purchased</div>
@@ -375,11 +375,11 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
                   </div>
                   <div className="grid grid-cols-4 gap-2 text-xs">
                     <div><span className="text-slate-400 block">Opening</span><b className="tx-num text-slate-700">{it.opening}</b></div>
-                    <div><span className="text-slate-400 block">Purchased</span><b className="tx-num text-sky-700">+{it.purchased}</b></div>
-                    <div><span className="text-slate-400 block">Produced</span><b className="tx-num text-emerald-700">+{it.produced}</b></div>
-                    <div><span className="text-slate-400 block">Sold</span><b className="tx-num text-amber-700">-{it.sold}</b></div>
-                    <div><span className="text-slate-400 block">In Polish</span><b className="tx-num text-orange-700">-{inPolish}</b></div>
-                    <div><span className="text-slate-400 block">Returned</span><b className="tx-num text-indigo-700">+{it.returned}</b></div>
+                    <div><span className="text-slate-400 block">Purchased</span><b className="tx-num text-sky-700">{it.purchased > 0 ? `+${it.purchased}` : it.purchased}</b></div>
+                    <div><span className="text-slate-400 block">Produced</span><b className="tx-num text-emerald-700">{it.produced > 0 ? `+${it.produced}` : it.produced}</b></div>
+                    <div><span className="text-slate-400 block">Sold</span><b className="tx-num text-amber-700">{it.sold > 0 ? `−${it.sold}` : 0}</b></div>
+                    <div><span className="text-slate-400 block">In polish</span><b className="tx-num text-orange-700">{inPolish > 0 ? `−${inPolish}` : 0}</b></div>
+                    <div><span className="text-slate-400 block">Returned</span><b className="tx-num text-indigo-700">{it.returned > 0 ? `+${it.returned}` : it.returned}</b></div>
                     <div><span className="text-slate-400 block">In-Hand</span><b className="tx-num text-emerald-700">{it.in_hand_balance}</b></div>
                     <div><span className="text-slate-400 block">Closing</span><b className="tx-num text-slate-900">{it.closing_balance}</b></div>
                   </div>
@@ -410,9 +410,9 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
 
       {/* Manual Stock Entry Modal (Opening / Production / Adjustment) */}
       {openingModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200">
-            <h3 className="text-xl font-bold text-slate-900 mb-1">Add Stock Movement</h3>
+            <h3 className="text-xl font-bold text-slate-900 mb-1">Add stock movement</h3>
             <p className="text-xs text-slate-500 mb-4">Record opening stock, manual production received, or a count adjustment (+/-).</p>
 
             {error && (
@@ -424,7 +424,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
             <form onSubmit={handleSaveOpening} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Entry Type</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Entry type</label>
                   <select
                     value={openingForm.movement_type}
                     onChange={e => setOpeningForm({ ...openingForm, movement_type: e.target.value as any })}
@@ -436,7 +436,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Date</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Date</label>
                   <input
                     type="date"
                     value={openingForm.date}
@@ -447,7 +447,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Saree / Item Name</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Saree / Item Name</label>
                 <input
                   type="text"
                   required
@@ -460,7 +460,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Quantity (Sarees)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Quantity (Sarees)</label>
                   <input
                     type="number"
                     min={openingForm.movement_type === 'ADJUSTMENT' ? undefined : 1}
@@ -472,7 +472,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Unit Cost (₹)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Unit Cost (₹)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -485,7 +485,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Notes / Reason</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Notes / Reason</label>
                 <textarea
                   rows={2}
                   placeholder="Reason or reference"
@@ -518,9 +518,9 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
 
       {/* Item Merge Modal */}
       {mergeOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200">
-            <h3 className="text-xl font-bold text-slate-900 mb-1">Merge Duplicate Items</h3>
+            <h3 className="text-xl font-bold text-slate-900 mb-1">Merge duplicate items</h3>
             <p className="text-xs text-slate-500 mb-4">
               Combine a duplicate item name into a canonical target item across all stock movements, bills, and polishing entries. Totals remain unchanged.
             </p>
@@ -531,7 +531,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
             )}
             <form onSubmit={handleMergeItems} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Duplicate (source) item</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Duplicate (source) item</label>
                 <select
                   required
                   value={mergeSource}
@@ -547,7 +547,7 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Merge into (target) item</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Merge into (target) item</label>
                 <select
                   required
                   value={mergeTarget}

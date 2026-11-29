@@ -20,6 +20,8 @@ import { cache } from './data/cache';
 import { compute } from './data/compute';
 import * as session from './data/session';
 import * as ledger from './data/ledger';
+import * as network from './data/network';
+import { runEntryChecks, EntryIssue, CheckBill } from '@yorbalance/shared';
 import { AppError, todayIST, toIso } from './data/util';
 
 /** Kept as the public error type for screens (code, message, fields, status). */
@@ -32,8 +34,31 @@ let settingsCache: ShopSettingsData | null = null;
 export function setActiveShop(shop: Shop | null) {
   if (shop?.id !== activeShop?.id) settingsCache = null;
   activeShop = shop;
-  if (shop && shop.status === 'APPROVED') cache.start(shop.id);
-  else cache.stop();
+  if (shop && shop.status === 'APPROVED') {
+    cache.start(shop.id);
+    if (!networkSynced.has(shop.id)) {
+      networkSynced.add(shop.id);
+      cache.ready(shop.id)
+        .then(async () => { await network.ensureGstinRegistered(shop); await network.backfillInbox(shop); })
+        .catch(() => networkSynced.delete(shop.id));
+    }
+  } else cache.stop();
+}
+const networkSynced = new Set<string>();
+
+function checkBills(): CheckBill[] {
+  return cache.rawAllBills().map(b => {
+    const p = cache.rawParty(b.party_id);
+    return {
+      id: b.id, kind: b.kind, invoice_no: b.invoice_no, invoice_prefix: b.invoice_prefix ?? null,
+      bill_date: String(b.bill_date ?? ''), created_at: toIso(b.created_at), party_id: b.party_id,
+      party_name: p?.name ?? b.party_name ?? null, party_gstin: p?.gstin ?? null, party_state_code: p?.state_code ?? null,
+      tax_mode: b.tax_mode ?? null, gst_bp: Number(b.gst_bp ?? 0), items: b.items ?? [],
+      subtotal: Number(b.subtotal ?? 0), cgst: Number(b.cgst ?? 0), sgst: Number(b.sgst ?? 0), igst: Number(b.igst ?? 0),
+      grand_total: Number(b.grand_total ?? 0), paid_total: Number(b.paid_total ?? 0), returned_total: Number(b.returned_total ?? 0),
+      amount_due: Number(b.amount_due ?? 0), deleted: Boolean(b.deleted_at)
+    };
+  });
 }
 
 async function shopReady(): Promise<Shop> {
@@ -205,7 +230,7 @@ export const api = {
   },
   deleteBill: async (billId: string) => {
     const s = await shopReady();
-    await ledger.deleteBill(s.id, billId);
+    await ledger.deleteBill(s.id, billId, s);
   },
 
   // ---------- Parties ----------
@@ -1010,6 +1035,36 @@ export const api = {
   receivePolish: async (batchId: string, payload: Parameters<typeof ledger.receivePolish>[2]) => {
     const s = await shopReady();
     return ledger.receivePolish(s.id, batchId, payload);
+  },
+
+  // ---------- GST network ----------
+  gstinAvailability: (gstin: string) => network.gstinAvailability(gstin),
+  getReceivedBills: async () => {
+    const s = await shopReady();
+    return network.listReceivedBills(s);
+  },
+  importReceivedBill: async (r: network.ReceivedBill) => {
+    const s = await shopReady();
+    return ledger.importReceivedBill(s, r);
+  },
+  dismissReceivedBill: async (id: string, dismissed = true) => {
+    const s = await shopReady();
+    return network.setReceivedDismissed(s, id, dismissed);
+  },
+
+  // ---------- Smart entry checks ----------
+  getEntryIssues: async (): Promise<EntryIssue[]> => {
+    const s = await shopReady();
+    return runEntryChecks({
+      shop: { gstin: s.gstin, state_code: s.state_code },
+      today: todayIST(),
+      bills: checkBills(),
+      payments: cache.payments().map(p => ({
+        id: p.id, bill_id: p.transaction_id ?? "", party_id: p.party_id, mode: p.payment_mode, amount: p.amount_paise,
+        date: p.payment_date, clearing_status: p.clearing_status ?? null, cheque_date: p.cheque_date ?? null
+      })),
+      parties: cache.parties().map(p => ({ id: p.id, name: p.name, type: p.type, gstin: p.gstin, state_code: p.state_code, phone: p.phone }))
+    });
   },
 
   /** Re-render hook: fires on any live data change for the active shop. */

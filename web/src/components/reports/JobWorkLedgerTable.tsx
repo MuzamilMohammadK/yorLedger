@@ -1,6 +1,5 @@
 import React from 'react';
 import { ArtisanJobWorkReport, formatINR } from '@yorbalance/shared';
-import { Scissors } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { StatusBadge } from '../ui/StatusBadge';
 
@@ -23,10 +22,7 @@ export const JobWorkLedgerTable: React.FC<JobWorkLedgerTableProps> = ({ report, 
   if (!report || report.items.length === 0) {
     return (
       <div className="bg-white rounded-3xl p-12 border border-slate-200 text-center space-y-3">
-        <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
-          <Scissors className="w-6 h-6" />
-        </div>
-        <h3 className="tabular-nums text-base font-bold text-slate-800">No Job-Work Transactions</h3>
+        <h3 className="tabular-nums text-base font-bold text-slate-800">No job-work transactions</h3>
         <p className="text-sm text-slate-500 max-w-sm mx-auto">
           There are no artisan weaving, dyeing, zari or embroidery job-work transactions in this period.
         </p>
@@ -41,7 +37,7 @@ export const JobWorkLedgerTable: React.FC<JobWorkLedgerTableProps> = ({ report, 
       {/* Summary KPI Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-slate-400 block">Total Job Work Value</span>
+          <span className="text-sm font-bold text-slate-400 block">Total job work value</span>
           <span className="tabular-nums text-base font-bold text-slate-900 block mt-0.5">
             {formatINR(totals.total_job_work_value, true)}
           </span>
@@ -49,7 +45,7 @@ export const JobWorkLedgerTable: React.FC<JobWorkLedgerTableProps> = ({ report, 
         </div>
 
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-purple-700 block">Total GST on Job Work</span>
+          <span className="text-sm font-bold text-purple-700 block">Total GST on job work</span>
           <span className="font-mono text-sm font-semibold text-purple-900 block mt-0.5">
             {formatINR(totals.total_gst, true)}
           </span>
@@ -57,15 +53,15 @@ export const JobWorkLedgerTable: React.FC<JobWorkLedgerTableProps> = ({ report, 
         </div>
 
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-emerald-600 block">Total Payments Disbursed</span>
+          <span className="text-sm font-bold text-emerald-600 block">Total payments disbursed</span>
           <span className="font-mono text-sm font-semibold text-emerald-700 block mt-0.5">
             {formatINR(totals.total_payments, true)}
           </span>
-          <span className="text-sm text-slate-400">Settled to Artisans</span>
+          <span className="text-sm text-slate-400">Settled to artisans</span>
         </div>
 
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-rose-500 block">Pending Artisan Dues</span>
+          <span className="text-sm font-bold text-rose-500 block">Pending artisan dues</span>
           <span className="tabular-nums text-base font-bold text-rose-600 block mt-0.5">
             {formatINR(totals.total_outstanding, true)}
           </span>
@@ -75,7 +71,7 @@ export const JobWorkLedgerTable: React.FC<JobWorkLedgerTableProps> = ({ report, 
 
       {/* Artisan-Wise Breakdown Cards */}
       <div className="bg-white rounded-3xl p-5 border border-slate-200 shadow-xs space-y-3">
-        <h3 className="tabular-nums text-sm font-bold text-slate-900">Artisan Production & Dues Summary</h3>
+        <h3 className="tabular-nums text-sm font-bold text-slate-900">Job work: sarees and dues</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {artisan_summaries.map(art => (
             <div key={art.artisan_id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
@@ -90,7 +86,7 @@ export const JobWorkLedgerTable: React.FC<JobWorkLedgerTableProps> = ({ report, 
               </div>
               <div className="grid grid-cols-2 gap-2 text-sm pt-1 border-t border-slate-200/60">
                 <div>
-                  <span className="text-sm text-slate-400 block">Total Work</span>
+                  <span className="text-sm text-slate-400 block">Total work</span>
                   <span className="font-mono font-semibold text-slate-800">{formatINR(art.total_job_work_value, true)}</span>
                 </div>
                 <div>
@@ -111,7 +107,7 @@ export const JobWorkLedgerTable: React.FC<JobWorkLedgerTableProps> = ({ report, 
       <div className="hidden md:block bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
-            <h3 className="tabular-nums text-sm font-bold text-slate-900">Job-Work Transaction Register</h3>
+            <h3 className="tabular-nums text-sm font-bold text-slate-900">Job-Work transaction register</h3>
             <p className="text-sm text-slate-500">Itemized work descriptions, fabric quantities, labor charges, and dues.</p>
           </div>
           <span className="text-sm font-semibold text-slate-500 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
@@ -121,16 +117,16 @@ export const JobWorkLedgerTable: React.FC<JobWorkLedgerTableProps> = ({ report, 
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50/80 text-slate-500 font-semibold border-b border-slate-100 uppercase tracking-wider text-sm">
+            <thead className="bg-slate-50/80 text-slate-500 font-semibold border-b border-slate-100 text-sm">
               <tr>
                 <th className="py-3 px-4">Date / Ref #</th>
                 <th className="py-3 px-4">Artisan</th>
-                <th className="py-3 px-4">Work Details</th>
+                <th className="py-3 px-4">Work details</th>
                 <th className="py-3 px-4 text-center">Qty</th>
-                <th className="py-3 px-4 text-right">Job Amount</th>
+                <th className="py-3 px-4 text-right">Job amount</th>
                 <th className="py-3 px-4 text-right">GST</th>
                 <th className="py-3 px-4 text-right">Paid</th>
-                <th className="py-3 px-4 text-right">Remaining Due</th>
+                <th className="py-3 px-4 text-right">Remaining due</th>
                 <th className="py-3 px-4 text-center">Status</th>
               </tr>
             </thead>
@@ -210,7 +206,7 @@ export const JobWorkLedgerTable: React.FC<JobWorkLedgerTableProps> = ({ report, 
 
             <div className="grid grid-cols-2 gap-2 text-sm pt-1 border-t border-slate-100">
               <div>
-                <span className="text-sm text-slate-400 block">Job Charge</span>
+                <span className="text-sm text-slate-400 block">Job charge</span>
                 <span className="font-mono font-bold text-slate-900">{formatINR(item.job_work_amount, true)}</span>
               </div>
               <div>
@@ -222,7 +218,7 @@ export const JobWorkLedgerTable: React.FC<JobWorkLedgerTableProps> = ({ report, 
                 <span className="font-mono font-medium text-emerald-700">{formatINR(item.amount_paid, true)}</span>
               </div>
               <div>
-                <span className="text-sm text-slate-400 block">Remaining Due</span>
+                <span className="text-sm text-slate-400 block">Remaining due</span>
                 <span className="font-mono font-bold text-rose-600">{formatINR(item.outstanding_amount, true)}</span>
               </div>
             </div>

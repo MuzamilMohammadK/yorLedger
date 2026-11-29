@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Input } from '../components/ui/Input';
-import { Button } from '../components/ui/Button';
 import { Alert } from '../components/ui/Alert';
-import { ShieldCheck, Mail, Lock, Eye, EyeOff, ArrowLeft } from 'lucide-react';
+import { canUseGoogleSignIn } from '../lib/platform';
+
+const INPUT = 'w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900 focus:border-indigo-700 focus:outline-none';
 
 export const AdminLoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -12,114 +13,79 @@ export const AdminLoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-
-  const { loginAsAdmin, isAdmin } = useAuth();
+  const { loginAsAdmin, loginAsAdminWithGoogle, isAdmin } = useAuth();
   const navigate = useNavigate();
 
   React.useEffect(() => {
-    if (isAdmin) {
-      navigate('/admin');
-    }
+    if (isAdmin) navigate('/admin');
   }, [isAdmin, navigate]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const run = async (fn: () => Promise<void>) => {
     setError(null);
-
+    setIsLoading(true);
     try {
-      setIsLoading(true);
-      await loginAsAdmin(email.trim(), password);
+      await fn();
       navigate('/admin');
     } catch (err: any) {
-      console.error(err);
-      setError(err.message || 'Admin authentication failed. Access is restricted.');
+      setError(err?.message || 'Sign-in failed.');
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8 text-white">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="mx-auto w-14 h-14 rounded-2xl bg-purple-600/20 border border-purple-500/40 flex items-center justify-center text-purple-400 shadow-xl mb-4">
-          <ShieldCheck className="w-8 h-8" />
-        </div>
-        <h2 className="text-3xl font-extrabold tracking-tight">
-          YorLedger Admin
-        </h2>
-        <p className="mt-1 text-sm text-slate-400">
-          Administrator Verification & Approvals Portal
-        </p>
-      </div>
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4">
+      <div className="w-full max-w-md mx-auto">
+        <h1 className="text-3xl font-bold text-indigo-800">YorLedger</h1>
+        <p className="mt-1 text-base text-slate-600">Admin portal: shop approvals, risk review and the admin team.</p>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
-        <div className="bg-slate-800/90 py-8 px-6 shadow-2xl rounded-3xl border border-slate-700 sm:px-10">
-          <div className="p-3.5 rounded-xl bg-purple-950/40 border border-purple-800/50 text-sm text-purple-200 mb-6">
-            <strong>Restricted Access:</strong> Administrator credentials cannot be created via public sign-up. They are provisioned directly by the system database administrator.
-          </div>
+        <div className="mt-6 bg-white border border-slate-200 rounded-3xl p-6 space-y-5">
+          <p className="text-sm text-slate-600">
+            Only people added by the super admin or a trustee can sign in here. Use the same email you were invited with.
+          </p>
 
-          {error && <Alert type="error" message={error} className="mb-5 bg-rose-950/60 border-rose-800 text-rose-200" />}
+          {error && <Alert type="error" message={error} />}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-sm font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                Admin Email
-              </label>
-              <input
-                type="email"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                placeholder="admin@example.com"
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500"
-                required
-              />
-            </div>
+          {canUseGoogleSignIn && (
+            <button type="button" onClick={() => run(loginAsAdminWithGoogle)} disabled={isLoading}
+              className="w-full h-12 flex items-center justify-center gap-3 border border-slate-300 rounded-xl bg-white text-base font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50">
+              <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.4 9 5 12 5z" />
+                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5.1 3.7-8.8z" />
+                <path fill="#FBBC05" d="M5.6 14.8c-.2-.7-.4-1.5-.4-2.3s.2-1.5.4-2.3L1.9 7.3C.7 9.7 0 12.3 0 15s.7 5.3 1.9 7.7l3.7-2.9z" />
+                <path fill="#34A853" d="M12 23c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1.1.7-2.5 1.2-4.2 1.2-3 0-5.5-2.4-6.4-5.2l-3.7 2.9C3.7 20.4 7.5 23 12 23z" />
+              </svg>
+              Continue with Google
+            </button>
+          )}
 
-            <div>
-              <label className="block text-sm font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                Admin Key / Password
-              </label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  placeholder="Enter administrator password"
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 pr-10 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-white"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          <form onSubmit={e => { e.preventDefault(); run(() => loginAsAdmin(email.trim(), password)); }} className="space-y-4">
+            <label className="block">
+              <span className="block text-sm font-semibold text-slate-700 mb-1">Email</span>
+              <input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} className={INPUT} />
+            </label>
+            <label className="block">
+              <span className="block text-sm font-semibold text-slate-700 mb-1">Password</span>
+              <span className="relative block">
+                <input type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password}
+                  onChange={e => setPassword(e.target.value)} className={`${INPUT} pr-12`} />
+                <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute inset-y-0 right-0 w-12 flex items-center justify-center text-slate-500">
+                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                 </button>
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              className="w-full mt-4 bg-purple-600 hover:bg-purple-700 focus:ring-purple-500 text-white"
-              isLoading={isLoading}
-            >
-              Authenticate Administrator
-            </Button>
+              </span>
+            </label>
+            <button type="submit" disabled={isLoading} className="w-full h-12 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-base font-bold disabled:opacity-50">
+              {isLoading ? 'Signing in…' : 'Sign in'}
+            </button>
           </form>
-
-          <div className="mt-6 pt-5 border-t border-slate-700/60 text-center">
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> Return to Merchant Portal
-            </Link>
-          </div>
+          <p className="text-xs text-slate-500">With email and password, your email must be verified. If it is not, we send you a link the first time.</p>
         </div>
+
+        <Link to="/login" className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-800">
+          <ArrowLeft className="w-4 h-4" /> Shop sign-in
+        </Link>
       </div>
     </div>
   );
 };
-

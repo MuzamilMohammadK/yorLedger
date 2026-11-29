@@ -5,7 +5,7 @@ import {
 import { DashboardSeries, formatPaiseToINR } from '@yorbalance/shared';
 import { useI18n } from '../../i18n';
 
-const C = { sales: '#059669', purchases: '#0284c7', job: '#d97706', pending: '#f59e0b', settled: '#10b981', pay: '#4f46e5', ret: '#64748b' };
+const C = { sales: '#2d6b44', purchases: '#476a93', job: '#90691b', pending: '#ad8224', settled: '#3c8054', pay: '#284567', ret: '#7a7264' };
 const rupeeAxis = (v: number) => (v >= 1e7 ? `${(v / 1e7).toFixed(1)}Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(1)}L` : v >= 1e3 ? `${Math.round(v / 1e3)}k` : String(v));
 const rs = (paise: number) => formatPaiseToINR(paise, true);
 
@@ -79,7 +79,7 @@ export const DashboardCharts: React.FC<{ series: DashboardSeries }> = ({ series 
               </PieChart>
             </ResponsiveContainer>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2">
-              <span className="text-[11px] font-semibold uppercase text-slate-400">Total</span>
+              <span className="text-[11px] font-semibold text-slate-400">Total</span>
               <span className="text-sm font-extrabold text-slate-900 tabular-nums">{totalBillsCount} bills</span>
               <span className="text-xs font-bold text-slate-600 tabular-nums">{rs(totalBillsAmount)}</span>
             </div>
@@ -107,7 +107,7 @@ export const DashboardCharts: React.FC<{ series: DashboardSeries }> = ({ series 
             <Tooltip />
             <Bar isAnimationActive={false} dataKey="value" radius={[0, 4, 4, 0]}>
               {types.map(d => <Cell key={d.name} fill={d.color} />)}
-              <LabelList dataKey="value" position="right" fontSize={12} fill="#334155" fontWeight={700} />
+              <LabelList dataKey="value" position="right" fontSize={12} fill="#322e28" fontWeight={700} />
             </Bar>
           </BarChart>
         </ResponsiveContainer>

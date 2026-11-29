@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Alert } from '../components/ui/Alert';
-import { Eye, EyeOff, Lock, Mail, Sparkles, ArrowRight } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, ArrowRight } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -65,13 +65,9 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-amber-50/40 via-slate-50 to-rose-50/30 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        {/* Emblem */}
-        <div className="mx-auto w-14 h-14 rounded-2xl bg-brand-900 flex items-center justify-center text-amber-400 shadow-xl shadow-brand-950/20 mb-4">
-          <Sparkles className="w-7 h-7" />
-        </div>
-        <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight">
+        <h2 className="text-3xl font-bold text-indigo-800">
           YorLedger
         </h2>
         <p className="mt-1 text-sm text-slate-600 font-medium">
@@ -80,7 +76,7 @@ export const LoginPage: React.FC = () => {
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
-        <div className="bg-white py-8 px-6 shadow-xl shadow-slate-200/60 rounded-3xl border border-slate-100 sm:px-10">
+        <div className="bg-white py-8 px-6 rounded-3xl border border-slate-200 sm:px-10">
           <div className="mb-6">
             <h3 className="text-xl font-bold text-slate-900">{t('login_title')}</h3>
             <p className="text-sm text-slate-500 mt-0.5">
@@ -164,7 +160,7 @@ export const LoginPage: React.FC = () => {
               <div className="absolute inset-0 flex items-center">
                 <div className="w-full border-t border-slate-200" />
               </div>
-              <div className="relative flex justify-center text-sm uppercase">
+              <div className="relative flex justify-center text-sm">
                 <span className="bg-white px-3 text-slate-400 font-medium tracking-wider">
                   Or continue with
                 </span>

@@ -186,7 +186,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Raw Material Types</span>
+          <span className="text-xs font-semibold text-slate-500 block">Yarn types</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-extrabold text-slate-900">{materials.length}</span>
             <span className="text-xs font-medium text-slate-500">yarn, zari, etc.</span>
@@ -194,7 +194,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Raw Stock in Hand</span>
+          <span className="text-xs font-semibold text-slate-500 block">Raw stock in hand</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-extrabold text-brand-900">{totalKg.toFixed(2)}</span>
             <span className="text-xs font-medium text-slate-500">kg total</span>
@@ -202,7 +202,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Raw Material Value</span>
+          <span className="text-xs font-semibold text-slate-500 block">Raw material value</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-xl sm:text-2xl font-extrabold text-slate-900">{formatPaiseToINR(totalValuationPaise)}</span>
             <span className="text-xs font-medium text-slate-500">kg &times; rate</span>
@@ -210,7 +210,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Low Stock Alert</span>
+          <span className="text-xs font-semibold text-slate-500 block">Low stock alert</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className={`text-2xl sm:text-3xl font-extrabold ${lowStockCount > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
               {lowStockCount}
@@ -240,7 +240,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
             className="h-11 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-bold flex items-center gap-2 shadow-sm transition-colors"
           >
             <Scale className="w-4 h-4 text-brand-900" />
-            <span>Record Movement</span>
+            <span>Yarn entry</span>
           </button>
 
           <button
@@ -249,7 +249,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
             className="h-11 px-4 rounded-xl bg-brand-900 hover:bg-brand-950 text-white text-sm font-bold flex items-center gap-2 shadow-sm transition-colors"
           >
             <Plus className="w-4 h-4" />
-            <span>Add Raw Material</span>
+            <span>Add raw material</span>
           </button>
         </div>
       </div>
@@ -259,15 +259,15 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase tracking-wider">
-                <th className="py-3.5 px-4">Material Name</th>
+              <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-bold text-slate-600 ">
+                <th className="py-3.5 px-4">Material name</th>
                 <th className="py-3.5 px-3 text-right">Unit Price (₹/kg)</th>
                 <th className="py-3.5 px-3 text-right">Purchased (kg)</th>
                 <th className="py-3.5 px-3 text-right">Issued to Weaver (kg)</th>
                 <th className="py-3.5 px-3 text-right">Returned (kg)</th>
                 <th className="py-3.5 px-3 text-right">Wastage (kg)</th>
                 <th className="py-3.5 px-3 text-right">Sold (kg)</th>
-                <th className="py-3.5 px-3 text-right">Current Balance</th>
+                <th className="py-3.5 px-3 text-right">Current balance</th>
                 <th className="py-3.5 px-4 text-right">Stock Value (₹)</th>
               </tr>
             </thead>
@@ -388,9 +388,9 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
 
       {/* Add Raw Material Master Modal */}
       {addMaterialOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 max-h-[90dvh] overflow-y-auto">
-            <h3 className="text-xl font-bold text-slate-900 mb-1">Add Raw Material</h3>
+            <h3 className="text-xl font-bold text-slate-900 mb-1">Add raw material</h3>
             <p className="text-xs text-slate-500 mb-4">Add a raw yarn, zari, or material to your stock inventory.</p>
 
             {error && (
@@ -401,7 +401,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
 
             <form onSubmit={handleCreateMaterial} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Material Name</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Material name</label>
                 <input
                   type="text"
                   required
@@ -414,7 +414,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Unit Price (₹/kg)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Unit Price (₹/kg)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -426,7 +426,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Low Stock Threshold (kg)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Low Stock Threshold (kg)</label>
                   <input
                     type="number"
                     step="0.1"
@@ -461,9 +461,9 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
 
       {/* Record Movement Modal */}
       {recordTxOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-lg bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 max-h-[90dvh] overflow-y-auto">
-            <h3 className="text-xl font-bold text-slate-900 mb-1">Record Raw Material Movement</h3>
+            <h3 className="text-xl font-bold text-slate-900 mb-1">Yarn entry</h3>
             <p className="text-xs text-slate-500 mb-4">Record purchases, weaver issues, returns, or wastage.</p>
 
             {error && (
@@ -475,7 +475,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
             <form onSubmit={handleRecordTx} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Movement Type</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Movement type</label>
                   <select
                     value={txForm.tx_type}
                     onChange={e => setTxForm({ ...txForm, tx_type: e.target.value as RawMaterialTxType })}
@@ -490,7 +490,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Date</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Date</label>
                   <input
                     type="date"
                     required
@@ -502,7 +502,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Raw Material</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Raw material</label>
                 <select
                   required
                   value={txForm.material_id}
@@ -520,7 +520,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
 
               {(txForm.tx_type === 'ISSUE_WEAVER' || txForm.tx_type === 'RETURN') && (
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Weaver</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Weaver</label>
                   <select
                     value={txForm.weaver_id}
                     onChange={e => setTxForm({ ...txForm, weaver_id: e.target.value })}
@@ -539,7 +539,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
               {(txForm.tx_type === 'PURCHASE' || txForm.tx_type === 'SOLD') && (
                 <div className="space-y-3 p-3 rounded-2xl bg-slate-50 border border-slate-200">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">{txForm.tx_type === 'PURCHASE' ? 'Supplier' : 'Buyer'}</label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">{txForm.tx_type === 'PURCHASE' ? 'Supplier' : 'Buyer'}</label>
                     <select value={txForm.party_id} required={txForm.tx_type === 'SOLD' || txForm.make_bill}
                       onChange={e => setTxForm({ ...txForm, party_id: e.target.value })} className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm focus:border-brand-700 focus:outline-none">
                       <option value="">{txForm.tx_type === 'PURCHASE' ? 'Select supplier (optional)…' : 'Select buyer…'}</option>
@@ -554,18 +554,18 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
                     <div className="grid grid-cols-3 gap-2">
                       {txForm.tx_type === 'PURCHASE' && (
                         <div>
-                          <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Bill No.</label>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Bill No.</label>
                           <input value={txForm.bill_no} onChange={e => setTxForm({ ...txForm, bill_no: e.target.value })} placeholder="Supplier bill" className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm focus:border-brand-700 focus:outline-none" />
                         </div>
                       )}
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 uppercase mb-1">GST %</label>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">GST %</label>
                         <select value={txForm.gst_pct} onChange={e => setTxForm({ ...txForm, gst_pct: e.target.value })} className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm focus:border-brand-700 focus:outline-none">
                           {['0', '5', '12', '18'].map(g => <option key={g} value={g}>{g}%</option>)}
                         </select>
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 uppercase mb-1">HSN</label>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">HSN</label>
                         <input value={txForm.hsn} inputMode="numeric" onChange={e => setTxForm({ ...txForm, hsn: e.target.value })} className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm focus:border-brand-700 focus:outline-none" />
                       </div>
                     </div>
@@ -575,7 +575,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Quantity (kg)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Quantity (kg)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -588,7 +588,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Rate (₹/kg)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Rate (₹/kg)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -601,7 +601,7 @@ export const RawMaterialsView: React.FC<Props> = ({ materials, weavers, onRefres
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Notes / Voucher Reference</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Notes / Voucher Reference</label>
                 <textarea
                   rows={2}
                   placeholder="Optional details or batch notes"

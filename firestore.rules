@@ -16,22 +16,47 @@ rules_version = '2';
 //   shops/{shopId}/audit/{id}            audit log (append-only)
 //   shops/{shopId}/settings/{doc}        invoice / notification / app preferences
 //
-// Admin = Firebase custom claim `admin: true`, set once with scripts/set-admin.mjs.
-// There is no admin self-signup and no hardcoded admin email.
+// Admin roles (shared/src/adminAccess.ts has the same table):
+//   super_admin - the product owner's verified email below, or the custom claim from scripts/set-admin.mjs
+//   trustee     - added by the super admin from the portal; can add / remove support and viewer members
+//   support     - reviews shops; viewer - read only
+// Portal members live in adminMembers/{uid}; an invite (adminInvites/{email}) is accepted on first
+// sign-in with that verified email. There is no public admin signup.
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // ---------- helpers ----------
     function signedIn() { return request.auth != null; }
+    function superAdminEmail() {
+      return signedIn() && request.auth.token.get('email', '') == 'muzamilmohammadk@gmail.com'
+        && request.auth.token.get('email_verified', false) == true;
+    }
+    function memberPath() { return /databases/$(database)/documents/adminMembers/$(request.auth.uid); }
     function adminRole() {
-      return signedIn() && request.auth.token.admin == true
-        ? request.auth.token.get('adminRole', 'super_admin')
+      return !signedIn() ? null
+        : superAdminEmail() ? 'super_admin'
+        : request.auth.token.get('admin', false) == true ? request.auth.token.get('adminRole', 'super_admin')
+        : exists(memberPath()) && get(memberPath()).data.get('active', true) == true ? get(memberPath()).data.role
         : null;
     }
-    function isAdmin() { return adminRole() in ['super_admin', 'support', 'viewer']; }
-    function isSupportOrAbove() { return adminRole() in ['super_admin', 'support']; }
+    function isAdmin() { return adminRole() in ['super_admin', 'trustee', 'support', 'viewer']; }
+    function isSupportOrAbove() { return adminRole() in ['super_admin', 'trustee', 'support']; }
     function isSuperAdmin() { return adminRole() == 'super_admin'; }
+    function invitable(role) {
+      return (adminRole() == 'super_admin' && role in ['trustee', 'support', 'viewer'])
+        || (adminRole() == 'trustee' && role in ['support', 'viewer']);
+    }
+    function verifiedEmail() {
+      return signedIn() && request.auth.token.get('email_verified', false) == true ? request.auth.token.get('email', '').lower() : '';
+    }
+    // The signed-in owner's approved shop GSTIN ('' when none). Used for the GST network inbox.
+    function myApprovedGstin() {
+      let up = /databases/$(database)/documents/users/$(request.auth.uid);
+      let sid = signedIn() && exists(up) ? get(up).data.get('shop_id', '') : '';
+      return sid != '' && exists(shopPath(sid)) && shopDoc(sid).data.get('status', '') == 'APPROVED'
+        ? shopDoc(sid).data.get('gstin', '') : '';
+    }
     function shopPath(shopId) { return /databases/$(database)/documents/shops/$(shopId); }
     function shopDoc(shopId) { return get(shopPath(shopId)); }
     function ownsShop(shopId) {
@@ -95,6 +120,8 @@ service cloud.firestore {
         && request.resource.data.status == 'PENDING'
         && request.resource.data.default_gst_bp is int
         && request.resource.data.gstin is string && request.resource.data.gstin.size() == 15
+        // One GSTIN, one shop: the registry lock must be written in the same batch.
+        && getAfter(/databases/$(database)/documents/gstinRegistry/$(request.resource.data.gstin)).data.shop_id == shopId
         && !('verified_at' in request.resource.data)
         && !('verified_by' in request.resource.data);
 
@@ -105,7 +132,9 @@ service cloud.firestore {
         // Rejected owner corrects details and resubmits -> back to PENDING.
         || (ownsShop(shopId) && resource.data.status == 'REJECTED'
           && request.resource.data.status == 'PENDING'
-          && unchanged(['owner_uid', 'verified_at', 'verified_by']))
+          && unchanged(['owner_uid', 'verified_at', 'verified_by'])
+          && (request.resource.data.gstin == resource.data.gstin
+              || getAfter(/databases/$(database)/documents/gstinRegistry/$(request.resource.data.gstin)).data.shop_id == shopId))
         // Approved owner edits non-identity settings. GSTIN / legal name changes need re-review.
         || (approvedOwner(shopId)
           && unchanged(['owner_uid', 'status', 'verified_at', 'verified_by', 'gstin', 'name', 'state_code'])
@@ -150,6 +179,11 @@ service cloud.firestore {
       }
 
       // ---------- bills ----------
+      // Admins (fraud and risk review) can read every business record of every shop.
+      match /{sub}/{docId} {
+        allow read: if isAdmin() && sub != 'documents';
+      }
+
       match /bills/{billId} {
         allow read: if approvedOwner(shopId);
 
@@ -256,7 +290,7 @@ service cloud.firestore {
       // ---------- settings ----------
       match /settings/{docId} {
         allow read: if approvedOwner(shopId);
-        allow write: if approvedOwner(shopId) && docId in ['invoice', 'notifications', 'preferences'];
+        allow write: if approvedOwner(shopId) && docId in ['invoice', 'notifications', 'preferences', 'network'];
       }
 
       // ---------- stock & production ----------
@@ -337,6 +371,68 @@ service cloud.firestore {
     // Invoice public links are managed strictly by Cloud Functions (hashed tokens).
     match /invoice_links/{id} {
       allow read, write: if false;
+    }
+
+    // ---------- GST network ----------
+    // One GSTIN, one shop. Anyone may check one GSTIN (the registration form runs before sign-up;
+    // GSTIN + business name are public on the GST portal anyway). Listing stays admin-only.
+    match /gstinRegistry/{gstin} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if signedIn()
+        && request.resource.data.owner_uid == request.auth.uid
+        && request.resource.data.shop_id is string
+        && getAfter(shopPath(request.resource.data.shop_id)).data.owner_uid == request.auth.uid
+        && getAfter(shopPath(request.resource.data.shop_id)).data.gstin == gstin;
+      allow update: if isSupportOrAbove();
+      // Released by the owner only when their shop moved to another GSTIN in the same write.
+      allow delete: if isSupportOrAbove()
+        || (signedIn() && resource.data.owner_uid == request.auth.uid
+            && getAfter(shopPath(resource.data.shop_id)).data.gstin != gstin);
+    }
+    // A copy of each SALE bill, delivered to the buyer's GSTIN.
+    match /gstinInbox/{gstin}/bills/{id} {
+      allow read: if isAdmin()
+        || (signedIn() && myApprovedGstin() == gstin)
+        || (signedIn() && resource.data.seller_owner_uid == request.auth.uid);
+      allow create: if signedIn()
+        && approvedOwner(request.resource.data.seller_shop_id)
+        && request.resource.data.seller_owner_uid == request.auth.uid
+        && id == request.resource.data.seller_shop_id + '_' + request.resource.data.bill_id
+        && request.resource.data.buyer_gstin == gstin
+        && request.resource.data.seller_gstin == shopDoc(request.resource.data.seller_shop_id).data.gstin
+        && gstin != request.resource.data.seller_gstin
+        && request.resource.data.imported_bill_id == null;
+      allow update: if
+        // buyer: mark imported / hide
+        (signedIn() && myApprovedGstin() == gstin
+          && onlyChanges(['imported_bill_id', 'imported_shop_id', 'imported_at', 'dismissed']))
+        // seller: cancel when the bill is deleted
+        || (signedIn() && resource.data.seller_owner_uid == request.auth.uid
+          && approvedOwner(resource.data.seller_shop_id)
+          && onlyChanges(['cancelled', 'cancelled_at']));
+      allow delete: if false;
+    }
+
+    // ---------- Admin team ----------
+    match /adminMembers/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      // Accept an invite: own uid, verified email, role exactly as invited.
+      allow create: if (signedIn() && request.auth.uid == uid
+          && verifiedEmail() != ''
+          && request.resource.data.email == verifiedEmail()
+          && exists(/databases/$(database)/documents/adminInvites/$(verifiedEmail()))
+          && request.resource.data.role == get(/databases/$(database)/documents/adminInvites/$(verifiedEmail())).data.role)
+        || invitable(request.resource.data.role);
+      allow update: if invitable(resource.data.role) && invitable(request.resource.data.role);
+      allow delete: if invitable(resource.data.role);
+    }
+    match /adminInvites/{email} {
+      allow read: if isAdmin() || (verifiedEmail() != '' && verifiedEmail() == email);
+      allow create, update: if invitable(request.resource.data.role)
+        && request.resource.data.email == email
+        && email != 'muzamilmohammadk@gmail.com';
+      allow delete: if invitable(resource.data.role);
     }
 
     // ---------- Admin Portal Collections ----------

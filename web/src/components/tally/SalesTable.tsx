@@ -74,7 +74,7 @@ export const SalesTable: React.FC<Props> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-[13px]">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase font-bold text-slate-500">
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
                   <th className="px-3 py-2.5 whitespace-nowrap">Date</th>
                   <th className="px-3 py-2.5">Person</th>
                   <th className="px-3 py-2.5 whitespace-nowrap">Invoice no.</th>
@@ -111,7 +111,7 @@ export const SalesTable: React.FC<Props> = ({
               </tbody>
               <tfoot>
                 <tr className="bg-slate-50 border-t-2 border-slate-200 font-bold text-slate-900">
-                  <td colSpan={4} className="px-3 py-2.5 text-xs uppercase text-slate-600">Totals</td>
+                  <td colSpan={4} className="px-3 py-2.5 text-xs text-slate-600">Totals</td>
                   <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">{totals.qty}</td>
                   <td className="px-3 py-2.5" />
                   <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">{formatPaiseToINR(totals.taxable_paise, true)}</td>

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Boxes, Package, Scale, Scissors, Factory, Users, Sparkles, BarChart3, RefreshCw } from 'lucide-react';
+import { Boxes, Package, Scale, Scissors, Factory, Users, Brush, BarChart3, RefreshCw } from 'lucide-react';
 import { OwnLoomRegister, loomStatusCounts } from '@yorbalance/shared';
 import { useLive } from '../lib/useLiveData';
 import { api } from '../lib/api';
@@ -69,7 +69,7 @@ export const StockPage: React.FC = () => {
     { id: 'weavers', label: 'Weavers', icon: Scissors, count: weavers.length },
     { id: 'looms', label: 'Own Looms', icon: Factory, count: looms.length },
     { id: 'staff', label: 'Staff & Attendance', icon: Users, count: staff.length },
-    { id: 'polishing', label: 'Polishing', icon: Sparkles, count: polishingData?.totals.pending_sarees },
+    { id: 'polishing', label: 'Polishing', icon: Brush, count: polishingData?.totals.pending_sarees },
     { id: 'analytics', label: 'Stock Analysis', icon: BarChart3 }
   ];
 
@@ -78,9 +78,6 @@ export const StockPage: React.FC = () => {
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-brand-900 flex items-center justify-center text-amber-400 shadow-md shadow-brand-950/20">
-              <Boxes className="w-5 h-5" />
-            </div>
             <div>
               <h1 className="text-2xl font-black text-slate-900 tracking-tight">Stock &amp; Production</h1>
               <p className="text-xs font-semibold text-slate-500">

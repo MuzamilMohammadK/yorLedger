@@ -36,6 +36,7 @@ import {
 } from '@yorbalance/shared';
 import { auth, db, functions } from './firebase';
 import { todayIST, toIso } from './data/util';
+import { resolveAdminRole } from './adminAccess';
 
 const USE_CLOUD_FUNCTIONS = import.meta.env.VITE_ENABLE_FUNCTIONS === 'true';
 
@@ -50,12 +51,8 @@ function fn<Req = unknown, Res = unknown>(name: string) {
 async function getAdminActor(): Promise<{ uid: string; email: string; role: AdminRole }> {
   const user = auth.currentUser;
   if (!user) throw new Error('Authentication required');
-  const token = await user.getIdTokenResult(true);
-  if (token.claims.admin !== true) throw new Error('Administrator privileges required');
-  const rawRole = typeof token.claims.adminRole === 'string' ? token.claims.adminRole : 'super_admin';
-  const role: AdminRole = ['super_admin', 'support', 'viewer'].includes(rawRole)
-    ? (rawRole as AdminRole)
-    : 'viewer';
+  const role = await resolveAdminRole();
+  if (!role) throw new Error('Administrator privileges required');
   return { uid: user.uid, email: user.email ?? '', role };
 }
 

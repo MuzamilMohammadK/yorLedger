@@ -65,9 +65,9 @@ export async function createAdmin(email: string, password: string): Promise<void
 /** Sign in as an admin and navigate to the Shops review tab (works on phone & desktop). */
 export async function loginAsAdminAndOpenShops(admin: Page, email: string, password: string): Promise<void> {
   await admin.goto('/#/admin-login');
-  await admin.getByPlaceholder('admin@example.com').fill(email);
-  await admin.getByPlaceholder('Enter administrator password').fill(password);
-  await admin.getByRole('button', { name: /Authenticate/ }).click();
+  await admin.getByLabel('Email', { exact: true }).fill(email);
+  await admin.getByLabel('Password', { exact: true }).fill(password);
+  await admin.getByRole('button', { name: 'Sign in', exact: true }).click();
 
   const openMenu = admin.getByRole('button', { name: 'Open menu' });
   const shopsBtn = admin.getByRole('button', { name: 'Shops' });
@@ -137,4 +137,41 @@ export async function openNewBillDialog(page: Page): Promise<void> {
     await page.goto('/#/ledger');
   }
   await expect(page.getByRole('dialog')).toBeVisible();
+}
+
+/** Seed an APPROVED shop with its owner account, user profile and GSTIN lock (emulator admin bypass). */
+export async function seedApprovedShop(opts: { shopId: string; email: string; password: string; name: string; gstin: string; state_code: string; phone: string }): Promise<string> {
+  const r = await fetch(`${AUTH_EMULATOR}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: opts.email, password: opts.password, returnSecureToken: true })
+  });
+  const uid = (await r.json()).localId as string;
+  if (!uid) throw new Error('Could not create owner in Auth emulator');
+  const now = new Date().toISOString();
+  await fsSet(`shops/${opts.shopId}`, {
+    owner_uid: uid, gstin: opts.gstin, name: opts.name, owner_name: `${opts.name} owner`, phone: opts.phone, email: opts.email,
+    address: 'Silk Bazaar', state_code: opts.state_code, state: 'Andhra Pradesh', pin_code: '515671', status: 'APPROVED',
+    default_gst_bp: 500, created_at: now, updated_at: now, verified_at: now, verified_by: 'seed'
+  });
+  await fsSet(`users/${uid}`, { shop_id: opts.shopId, role: 'OWNER', email: opts.email, created_at: now });
+  await fsSet(`gstinRegistry/${opts.gstin}`, { shop_id: opts.shopId, owner_uid: uid, shop_name: opts.name, created_at: now });
+  return uid;
+}
+
+function fsValue(v: unknown): unknown {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(fsValue) } };
+  if (typeof v === 'object') return { mapValue: { fields: Object.fromEntries(Object.entries(v as object).map(([k, x]) => [k, fsValue(x)])) } };
+  return { stringValue: String(v) };
+}
+
+/** Write a document with security rules bypassed (emulator only). */
+export async function fsSet(path: string, data: Record<string, unknown>): Promise<void> {
+  const res = await fetch(`${FIRESTORE_EMULATOR}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+    body: JSON.stringify({ fields: (fsValue(data) as any).mapValue.fields })
+  });
+  if (!res.ok) throw new Error(`fsSet ${path} failed: ${res.status} ${await res.text()}`);
 }

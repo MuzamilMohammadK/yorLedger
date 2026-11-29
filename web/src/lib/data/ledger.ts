@@ -13,12 +13,13 @@ import {
   validatePolishReceive, wouldVoidCauseNegative, allocatePolishPayments, TallyMovementKind,
   StockMovementType, RawMaterialTxType, LoomType, WeaverTxType, StaffWageType, StaffRecordType, PolishingStatus,
   LoomLease, LoomStatus, LoomOperation, LoomWageType, LoomAttendance, LoomLogKind, splitGst, computeRentCharge,
-  loomStatusCounts, LOOM_DEFAULT_ALLOWED_WASTAGE_BP
+  loomStatusCounts, LOOM_DEFAULT_ALLOWED_WASTAGE_BP, getStateByCode
 } from '@yorbalance/shared';
 import { auth, db } from '../firebase';
 import { cache } from './cache';
 import { AppError, todayIST } from './util';
 import { shopFromDoc } from './session';
+import { buildInboxCopy, inboxRef, cancelInboxCopy, assertImportable, markReceivedImported, ReceivedBill } from './network';
 
 const col = (shopId: string, name: string) => collection(db, 'shops', shopId, name);
 const ref = (shopId: string, name: string, id: string) => doc(db, 'shops', shopId, name, id);
@@ -163,6 +164,36 @@ function kgBillLine(name: string, qtyKg: number, totalPaise: number, hsn?: strin
   return { name: `${name} (${Number(qtyKg.toFixed(3))} kg)`, qty: 1, rate: Math.round(totalPaise), hsn_code: hsn?.trim() || null };
 }
 
+/** Add a sale bill a supplier sent to your GSTIN as a purchase (creates the supplier if needed). */
+export async function importReceivedBill(shop: Shop, r: ReceivedBill) {
+  assertImportable(r);
+  let partyId = cache.parties().find(p => (p.gstin ?? '').toUpperCase() === r.seller_gstin)?.id;
+  if (!partyId) {
+    const st = getStateByCode(r.seller_state_code);
+    const created = await createParty(shop.id, {
+      type: 'SUPPLIER', name: r.seller_name, owner_name: r.seller_name, phone: r.seller_phone,
+      gstin: r.seller_gstin, address: r.seller_address || r.seller_name, state: st?.name ?? '', state_code: r.seller_state_code,
+      pin_code: '', notes: 'Added from a bill received on YorLedger'
+    });
+    partyId = created.id;
+  }
+  const created = await createBill(shop, {
+    kind: 'PURCHASE',
+    party_id: partyId,
+    invoice_no: String(r.invoice_no),
+    invoice_prefix: r.invoice_prefix ?? undefined,
+    bill_date: r.bill_date,
+    gst_bp: r.gst_bp,
+    tax_mode_override: r.tax_mode,
+    items: r.items.map(it => ({ name: it.name, qty: it.qty, rate: it.rate, hsn_code: it.hsn_code })),
+    notes: `Received from ${r.seller_name} on YorLedger`,
+    source: 'MANUAL',
+    network_source_id: r.id
+  });
+  await markReceivedImported(shop, r.id, created.id);
+  return created.id;
+}
+
 export function nextSaleInvoiceNo(): number {
   const max = cache.rawBills().filter(b => b.kind === 'SALE').reduce((m, b) => Math.max(m, b.invoice_no), 0);
   return max + 1;
@@ -226,6 +257,7 @@ export async function createBill(shop: Shop, payload: CreateBillPayload) {
     party_type: 'CUSTOMER',
     invoice_no: invoiceNo!,
     invoice_prefix: payload.invoice_prefix ?? null,
+    network_source_id: payload.network_source_id ?? null,
     bill_date: payload.bill_date,
     gst_bp: effectiveGstBp,
     tax_mode: tax.taxMode,
@@ -265,6 +297,9 @@ export async function createBill(shop: Shop, payload: CreateBillPayload) {
       tx.set(lock, { bill_id: billRef.id });
     }
     tx.set(billRef, bill);
+    // GST network: the buyer's GSTIN receives a copy of the sale bill (same transaction).
+    const copy = buildInboxCopy(shop, billRef.id, bill, party?.gstin);
+    if (copy) tx.set(inboxRef(copy.gstin, shop.id, billRef.id), copy.data);
     if (payload.kind === 'SALE' || payload.kind === 'PURCHASE') {
       const movKind: TallyMovementKind = payload.kind === 'SALE' ? 'SALE' : 'PURCHASE';
       const sign = payload.kind === 'SALE' ? -1 : 1;
@@ -304,7 +339,7 @@ export async function updateBillReminder(shopId: string, billId: string, remind_
 }
 
 /** Soft delete only; bills with payments or returns can never be deleted (spec §17.4). */
-export async function deleteBill(shopId: string, billId: string) {
+export async function deleteBill(shopId: string, billId: string, shop?: Shop) {
   const b = cache.rawBill(billId);
   if (!b) throw new AppError('Bill not found', 'NOT_FOUND', undefined, 404);
   if (b.paid_total > 0 || b.returned_total > 0) {
@@ -325,6 +360,7 @@ export async function deleteBill(shopId: string, billId: string) {
   }
   audit(batch, shopId, 'bill', billId, 'DELETE', { invoice_no: b.invoice_no, grand_total: b.grand_total }, null);
   await batch.commit();
+  if (b.kind === 'SALE' && shop) await cancelInboxCopy(shop, billId, cache.rawParty(b.party_id)?.gstin);
 }
 
 // ---------------- Payments ----------------

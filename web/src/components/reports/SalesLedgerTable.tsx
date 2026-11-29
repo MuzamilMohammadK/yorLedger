@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { SalesLedgerReport, formatINR } from '@yorbalance/shared';
-import { TrendingUp, MapPin, Globe } from 'lucide-react';
+import { MapPin, Globe } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { StatusBadge } from '../ui/StatusBadge';
 
@@ -25,10 +25,7 @@ export const SalesLedgerTable: React.FC<SalesLedgerTableProps> = ({ report, load
   if (!report || report.items.length === 0) {
     return (
       <div className="bg-white rounded-3xl p-12 border border-slate-200 text-center space-y-3">
-        <div className="w-12 h-12 rounded-2xl bg-slate-50 text-slate-400 flex items-center justify-center mx-auto">
-          <TrendingUp className="w-6 h-6" />
-        </div>
-        <h3 className="tabular-nums text-base font-bold text-slate-800">No Sales Bills Recorded</h3>
+        <h3 className="tabular-nums text-base font-bold text-slate-800">No sales bills recorded</h3>
         <p className="text-sm text-slate-500 max-w-sm mx-auto">
           There are no sales transactions matching the selected filters or time period.
         </p>
@@ -52,7 +49,7 @@ export const SalesLedgerTable: React.FC<SalesLedgerTableProps> = ({ report, load
       {/* Summary KPI Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-slate-400 block">Total Sales</span>
+          <span className="text-sm font-bold text-slate-400 block">Total sales</span>
           <span className="tabular-nums text-base font-bold text-slate-900 block mt-0.5">
             {formatINR(totals.total_sales_value, true)}
           </span>
@@ -60,15 +57,15 @@ export const SalesLedgerTable: React.FC<SalesLedgerTableProps> = ({ report, load
         </div>
 
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-slate-400 block">Taxable Base</span>
+          <span className="text-sm font-bold text-slate-400 block">Taxable base</span>
           <span className="tabular-nums text-base font-bold text-slate-800 block mt-0.5">
             {formatINR(totals.total_taxable_sales, true)}
           </span>
-          <span className="text-sm text-slate-500">Net Sales Base</span>
+          <span className="text-sm text-slate-500">Net sales base</span>
         </div>
 
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-purple-700 block">Output Tax (GST)</span>
+          <span className="text-sm font-bold text-purple-700 block">Output Tax (GST)</span>
           <span className="font-mono text-sm font-semibold text-purple-900 block mt-0.5">
             {formatINR(totals.total_output_gst, true)}
           </span>
@@ -76,7 +73,7 @@ export const SalesLedgerTable: React.FC<SalesLedgerTableProps> = ({ report, load
         </div>
 
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-emerald-600 block">Amount Collected</span>
+          <span className="text-sm font-bold text-emerald-600 block">Amount collected</span>
           <span className="font-mono text-sm font-semibold text-emerald-700 block mt-0.5">
             {formatINR(totals.total_paid, true)}
           </span>
@@ -84,15 +81,15 @@ export const SalesLedgerTable: React.FC<SalesLedgerTableProps> = ({ report, load
         </div>
 
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-rose-500 block">Remaining Due</span>
+          <span className="text-sm font-bold text-rose-500 block">Remaining due</span>
           <span className="tabular-nums text-base font-bold text-rose-600 block mt-0.5">
             {formatINR(totals.total_outstanding_due, true)}
           </span>
-          <span className="text-sm text-slate-400">Customer Balances</span>
+          <span className="text-sm text-slate-400">Customer balances</span>
         </div>
 
         <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <span className="text-sm font-bold uppercase tracking-wider text-slate-500 block">State Distribution</span>
+          <span className="text-sm font-bold text-slate-500 block">By state</span>
           <div className="text-sm text-slate-700 mt-1 space-y-0.5">
             <div className="flex justify-between">
               <span>Local:</span>
@@ -146,18 +143,18 @@ export const SalesLedgerTable: React.FC<SalesLedgerTableProps> = ({ report, load
       <div className="hidden md:block bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50/80 text-slate-500 font-semibold border-b border-slate-100 uppercase tracking-wider text-sm">
+            <thead className="bg-slate-50/80 text-slate-500 font-semibold border-b border-slate-100 text-sm">
               <tr>
                 <th className="py-3 px-4">Date / Invoice #</th>
                 <th className="py-3 px-4">Customer & GSTIN</th>
                 <th className="py-3 px-4">Jurisdiction</th>
-                <th className="py-3 px-4 text-right">Taxable Val</th>
+                <th className="py-3 px-4 text-right">Taxable val</th>
                 <th className="py-3 px-4 text-right">CGST</th>
                 <th className="py-3 px-4 text-right">SGST</th>
                 <th className="py-3 px-4 text-right">IGST</th>
-                <th className="py-3 px-4 text-right">Grand Total</th>
+                <th className="py-3 px-4 text-right">Grand total</th>
                 <th className="py-3 px-4 text-right">Paid</th>
-                <th className="py-3 px-4 text-right">Remaining Due</th>
+                <th className="py-3 px-4 text-right">Remaining due</th>
                 <th className="py-3 px-4 text-center">Status</th>
               </tr>
             </thead>
@@ -271,11 +268,11 @@ export const SalesLedgerTable: React.FC<SalesLedgerTableProps> = ({ report, load
 
             <div className="grid grid-cols-2 gap-2 text-sm pt-1 border-t border-slate-100">
               <div>
-                <span className="text-sm text-slate-400 block">Total Bill</span>
+                <span className="text-sm text-slate-400 block">Total bill</span>
                 <span className="font-mono font-bold text-slate-900">{formatINR(item.grand_total, true)}</span>
               </div>
               <div>
-                <span className="text-sm text-slate-400 block">Output Tax</span>
+                <span className="text-sm text-slate-400 block">Output tax</span>
                 <span className="font-mono font-medium text-purple-700">{formatINR(item.total_gst, true)}</span>
               </div>
               <div>
@@ -283,7 +280,7 @@ export const SalesLedgerTable: React.FC<SalesLedgerTableProps> = ({ report, load
                 <span className="font-mono font-medium text-emerald-700">{formatINR(item.amount_paid, true)}</span>
               </div>
               <div>
-                <span className="text-sm text-slate-400 block">Remaining Due</span>
+                <span className="text-sm text-slate-400 block">Remaining due</span>
                 <span className="font-mono font-bold text-rose-600">{formatINR(item.remaining_due, true)}</span>
               </div>
             </div>
@@ -305,15 +302,15 @@ export const SalesLedgerTable: React.FC<SalesLedgerTableProps> = ({ report, load
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-100 text-xs uppercase">
+              <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-100 text-xs">
                 <tr>
-                  <th className="py-3 px-4">Return Date</th>
+                  <th className="py-3 px-4">Return date</th>
                   <th className="py-3 px-4">Invoice No.</th>
                   <th className="py-3 px-4">Customer</th>
                   <th className="py-3 px-4">Reason</th>
-                  <th className="py-3 px-4 text-right">Goods Value</th>
-                  <th className="py-3 px-4 text-right">GST on Return</th>
-                  <th className="py-3 px-4 text-right">Total Credit Note</th>
+                  <th className="py-3 px-4 text-right">Goods value</th>
+                  <th className="py-3 px-4 text-right">GST on return</th>
+                  <th className="py-3 px-4 text-right">Total credit note</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

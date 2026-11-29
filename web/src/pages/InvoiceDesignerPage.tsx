@@ -214,7 +214,7 @@ export const InvoiceDesignerPage: React.FC = () => {
               <ArrowLeft className="w-4 h-4" /> Settings
             </button>
             <div>
-              <h1 className="text-lg font-bold text-slate-900">Invoice Designer</h1>
+              <h1 className="text-lg font-bold text-slate-900">Invoice designer</h1>
               <p className="text-xs text-slate-500">Customize watermark, signature, QR code, and invoice PDF sections.</p>
             </div>
           </div>
@@ -268,7 +268,7 @@ export const InvoiceDesignerPage: React.FC = () => {
             {/* Watermark Section */}
             <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Watermark</h2>
+                <h2 className="text-sm font-bold text-slate-700">Watermark</h2>
                 <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
                   <input
                     type="checkbox"
@@ -364,7 +364,7 @@ export const InvoiceDesignerPage: React.FC = () => {
             {/* Signature Section */}
             <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Signature</h2>
+                <h2 className="text-sm font-bold text-slate-700">Signature</h2>
                 <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
                   <input
                     type="checkbox"
@@ -421,7 +421,7 @@ export const InvoiceDesignerPage: React.FC = () => {
             {/* QR Code Section */}
             <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">QR Code</h2>
+                <h2 className="text-sm font-bold text-slate-700">QR code</h2>
                 <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
                   <input
                     type="checkbox"
@@ -447,7 +447,7 @@ export const InvoiceDesignerPage: React.FC = () => {
 
             {/* Returns & Payments Section Defaults */}
             <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
-              <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Returns & Payments Sections</h2>
+              <h2 className="text-sm font-bold text-slate-700">Returns & payments sections</h2>
               <label className="flex items-center justify-between text-sm text-slate-800 cursor-pointer">
                 <span>Show returns section on PDF (when present)</span>
                 <input
@@ -471,7 +471,7 @@ export const InvoiceDesignerPage: React.FC = () => {
           <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-3 space-y-2 md:h-full flex flex-col">
             <div className="flex flex-wrap items-center justify-between gap-2 px-1 shrink-0">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Sample type:</p>
+                <p className="text-xs font-bold text-slate-500">Sample type:</p>
                 <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
                   {([
                     ['INTRA', 'Intra-state (CGST + SGST)'],

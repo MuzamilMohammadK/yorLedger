@@ -16,6 +16,7 @@ import {
 import { AdminRole, AdminShopDetail, AdminShopSummary, getStateByCode, toCsv } from '@yorbalance/shared';
 import { adminApi } from '../../lib/adminApi';
 import { shareFile } from '../../lib/platform';
+import { canActOnShops } from '@yorbalance/shared';
 
 type StatusTab = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'ALL';
 
@@ -64,7 +65,7 @@ export const AdminShopsView: React.FC<Props> = ({
   const [selectedId, setSelectedId] = useState<string | null>(openShopId ?? null);
   const [error, setError] = useState<string | null>(null);
 
-  const canAct = adminRole === 'super_admin' || adminRole === 'support';
+  const canAct = canActOnShops(adminRole);
   const PAGE_SIZE = 15;
 
   const load = useCallback(async () => {
@@ -238,7 +239,7 @@ export const AdminShopsView: React.FC<Props> = ({
           <div className="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-hidden">
             <div className="max-h-[62vh] overflow-y-auto">
               <table className="w-full text-left border-collapse text-[13px]">
-                <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-[11px] uppercase font-bold text-slate-500">
+                <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
                   <tr>
                     <th className="px-4 py-3">Shop</th>
                     <th className="px-4 py-3">Owner</th>
@@ -474,15 +475,15 @@ const ShopDetailModal: React.FC<{
               {/* Usage Counts (NO financial amounts) */}
               <div className="grid grid-cols-3 gap-3 text-center">
                 <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3">
-                  <span className="text-[11px] font-bold uppercase text-slate-500">Bills</span>
+                  <span className="text-[11px] font-bold text-slate-500">Bills</span>
                   <p className="text-xl font-extrabold text-slate-900 tabular-nums">{detail.counts.bills}</p>
                 </div>
                 <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3">
-                  <span className="text-[11px] font-bold uppercase text-slate-500">Parties</span>
+                  <span className="text-[11px] font-bold text-slate-500">Parties</span>
                   <p className="text-xl font-extrabold text-slate-900 tabular-nums">{detail.counts.parties}</p>
                 </div>
                 <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3">
-                  <span className="text-[11px] font-bold uppercase text-slate-500">Stock movements</span>
+                  <span className="text-[11px] font-bold text-slate-500">Stock movements</span>
                   <p className="text-xl font-extrabold text-slate-900 tabular-nums">{detail.counts.items}</p>
                 </div>
               </div>

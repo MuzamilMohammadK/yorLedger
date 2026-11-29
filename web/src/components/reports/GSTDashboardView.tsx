@@ -1,12 +1,6 @@
 import React from 'react';
 import { GSTDashboardData, formatINR } from '@yorbalance/shared';
-import {
-  FileCheck,
-  TrendingUp,
-  Receipt,
-  Scale,
-  AlertTriangle
-} from 'lucide-react';
+import { Scale, AlertTriangle } from 'lucide-react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -75,23 +69,17 @@ export const GSTDashboardView: React.FC<GSTDashboardViewProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs relative overflow-hidden group">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-bold uppercase tracking-wider text-slate-400">Total Taxable Sales</span>
-            <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
-              <TrendingUp className="w-4 h-4" />
-            </div>
+            <span className="text-sm font-bold text-slate-400">Sales before GST</span>
           </div>
           <span className="tabular-nums text-2xl font-bold text-slate-900 block mt-2">
             {formatINR(summary.total_taxable_sales, true)}
           </span>
-          <span className="text-sm text-slate-500 mt-1 block">Net outward taxable supplies</span>
+          <span className="text-sm text-slate-500 mt-1 block">After returns</span>
         </div>
 
         <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs relative overflow-hidden group">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-bold uppercase tracking-wider text-purple-700">Output GST Liability</span>
-            <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center">
-              <Receipt className="w-4 h-4" />
-            </div>
+            <span className="text-sm font-bold text-purple-700">GST on sales</span>
           </div>
           <span className="tabular-nums text-2xl font-bold text-purple-900 block mt-2">
             {formatINR(summary.output_gst, true)}
@@ -101,29 +89,26 @@ export const GSTDashboardView: React.FC<GSTDashboardViewProps> = ({
 
         <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs relative overflow-hidden group">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-bold uppercase tracking-wider text-emerald-700">Eligible Input Tax Credit</span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <FileCheck className="w-4 h-4" />
-            </div>
+            <span className="text-sm font-bold text-emerald-700">Input credit you can claim</span>
           </div>
           <span className="tabular-nums text-2xl font-bold text-emerald-700 block mt-2">
             {formatINR(summary.eligible_itc, true)}
           </span>
-          <span className="text-sm text-emerald-600/80 mt-1 block font-medium">From registered GSTIN purchases</span>
+          <span className="text-sm text-emerald-600/80 mt-1 block font-medium">From purchases with a supplier GSTIN</span>
         </div>
 
-        <div className="bg-gradient-to-br from-slate-900 to-purple-950 text-white p-5 rounded-3xl shadow-md shadow-slate-950/20 relative overflow-hidden">
+        <div className="bg-white p-5 rounded-3xl border-2 border-indigo-700 relative overflow-hidden">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-bold uppercase tracking-wider text-purple-200">Net GST Payable</span>
-            <div className="w-8 h-8 rounded-xl bg-white/10 text-amber-300 flex items-center justify-center">
+            <span className="text-sm font-bold text-indigo-800">Net GST to pay</span>
+            <div className="w-8 h-8 rounded-xl bg-white/10 text-white flex items-center justify-center">
               <Scale className="w-4 h-4" />
             </div>
           </div>
-          <span className="tabular-nums text-2xl font-bold text-white block mt-2">
+          <span className="tabular-nums text-2xl font-bold text-slate-900 block mt-2">
             {formatINR(summary.net_gst_payable, true)}
           </span>
-          <span className="text-sm text-purple-200/80 mt-1 block">
-            {summary.output_gst > summary.eligible_itc ? 'Output Tax − Claimable ITC' : 'Credit Balance Available'}
+          <span className="text-sm text-slate-600 mt-1 block">
+            {summary.output_gst > summary.eligible_itc ? 'GST on sales − input credit' : 'You have credit left over'}
           </span>
         </div>
       </div>
@@ -132,20 +117,20 @@ export const GSTDashboardView: React.FC<GSTDashboardViewProps> = ({
       <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
-            <h3 className="tabular-nums text-sm font-bold text-slate-900">GST Component Reconciliation Matrix</h3>
-            <p className="text-sm text-slate-500">Output tax collected vs input credit claimed by statutory component.</p>
+            <h3 className="tabular-nums text-sm font-bold text-slate-900">GST by type</h3>
+            <p className="text-sm text-slate-500">GST you collected on sales and GST you can claim on purchases, as CGST, SGST and IGST.</p>
           </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50/80 text-slate-500 font-semibold border-b border-slate-100 uppercase tracking-wider text-sm">
+            <thead className="bg-slate-50/80 text-slate-500 font-semibold border-b border-slate-100 text-sm">
               <tr>
-                <th className="py-3 px-6">Tax Category</th>
+                <th className="py-3 px-6">Tax category</th>
                 <th className="py-3 px-6 text-right">CGST (Central Tax)</th>
                 <th className="py-3 px-6 text-right">SGST (State Tax)</th>
                 <th className="py-3 px-6 text-right">IGST (Integrated Tax)</th>
-                <th className="py-3 px-6 text-right">Total Aggregate</th>
+                <th className="py-3 px-6 text-right">Total aggregate</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -234,16 +219,16 @@ export const GSTDashboardView: React.FC<GSTDashboardViewProps> = ({
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={charts.monthly_sales_vs_purchases} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#efebe3" />
+                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#5e574b' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 12, fill: '#5e574b' }} axisLine={false} tickLine={false} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
                 <Tooltip
                   formatter={(value: any) => [`₹${Number(value).toLocaleString('en-IN')}`, '']}
-                  contentStyle={{ borderRadius: '1rem', border: '1px solid #e2e8f0', fontSize: '11px' }}
+                  contentStyle={{ borderRadius: '1rem', border: '1px solid #e2ddd2', fontSize: '11px' }}
                 />
                 <Legend iconType="circle" wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                <Bar isAnimationActive={false} dataKey="sales" name="Sales Turnover" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
-                <Bar isAnimationActive={false} dataKey="purchases" name="Purchases" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="sales" name="Sales Turnover" fill="#6585ad" radius={[4, 4, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="purchases" name="Purchases" fill="#476a93" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -252,7 +237,7 @@ export const GSTDashboardView: React.FC<GSTDashboardViewProps> = ({
         {/* Chart 2: Monthly Output GST Trend */}
         <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-3">
           <div className="flex items-center justify-between">
-            <h4 className="tabular-nums text-sm font-bold text-slate-900">Monthly Output GST Liability Trend (₹)</h4>
+            <h4 className="tabular-nums text-sm font-bold text-slate-900">Monthly GST on sales Trend (₹)</h4>
             <span className="text-sm text-purple-600 font-medium"></span>
           </div>
           <div className="h-60 w-full">
@@ -260,18 +245,18 @@ export const GSTDashboardView: React.FC<GSTDashboardViewProps> = ({
               <AreaChart data={charts.monthly_output_gst_trend} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="outputTaxGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
+                    <stop offset="5%" stopColor="#6585ad" stopOpacity={0.4} />
+                    <stop offset="95%" stopColor="#6585ad" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#efebe3" />
+                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#5e574b' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 12, fill: '#5e574b' }} axisLine={false} tickLine={false} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
                 <Tooltip
                   formatter={(value: any) => [`₹${Number(value).toLocaleString('en-IN')}`, 'Output GST']}
-                  contentStyle={{ borderRadius: '1rem', border: '1px solid #e2e8f0', fontSize: '11px' }}
+                  contentStyle={{ borderRadius: '1rem', border: '1px solid #e2ddd2', fontSize: '11px' }}
                 />
-                <Area isAnimationActive={false} type="monotone" dataKey="output_gst" stroke="#7c3aed" strokeWidth={2.5} fillOpacity={1} fill="url(#outputTaxGrad)" />
+                <Area isAnimationActive={false} type="monotone" dataKey="output_gst" stroke="#284567" strokeWidth={2.5} fillOpacity={1} fill="url(#outputTaxGrad)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -288,18 +273,18 @@ export const GSTDashboardView: React.FC<GSTDashboardViewProps> = ({
               <AreaChart data={charts.monthly_itc_trend} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="itcGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                    <stop offset="5%" stopColor="#3c8054" stopOpacity={0.4} />
+                    <stop offset="95%" stopColor="#3c8054" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#efebe3" />
+                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#5e574b' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 12, fill: '#5e574b' }} axisLine={false} tickLine={false} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
                 <Tooltip
                   formatter={(value: any) => [`₹${Number(value).toLocaleString('en-IN')}`, 'Eligible ITC']}
-                  contentStyle={{ borderRadius: '1rem', border: '1px solid #e2e8f0', fontSize: '11px' }}
+                  contentStyle={{ borderRadius: '1rem', border: '1px solid #e2ddd2', fontSize: '11px' }}
                 />
-                <Area isAnimationActive={false} type="monotone" dataKey="eligible_itc" stroke="#059669" strokeWidth={2.5} fillOpacity={1} fill="url(#itcGrad)" />
+                <Area isAnimationActive={false} type="monotone" dataKey="eligible_itc" stroke="#2d6b44" strokeWidth={2.5} fillOpacity={1} fill="url(#itcGrad)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -314,16 +299,16 @@ export const GSTDashboardView: React.FC<GSTDashboardViewProps> = ({
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={charts.tax_component_comparison} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="component" tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#efebe3" />
+                <XAxis dataKey="component" tick={{ fontSize: 12, fill: '#5e574b' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 12, fill: '#5e574b' }} axisLine={false} tickLine={false} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
                 <Tooltip
                   formatter={(value: any) => [`₹${Number(value).toLocaleString('en-IN')}`, '']}
-                  contentStyle={{ borderRadius: '1rem', border: '1px solid #e2e8f0', fontSize: '11px' }}
+                  contentStyle={{ borderRadius: '1rem', border: '1px solid #e2ddd2', fontSize: '11px' }}
                 />
                 <Legend iconType="circle" wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                <Bar isAnimationActive={false} dataKey="output" name="Output Tax" fill="#a855f7" radius={[4, 4, 0, 0]} />
-                <Bar isAnimationActive={false} dataKey="input" name="Input Credit" fill="#10b981" radius={[4, 4, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="output" name="Output Tax" fill="#90a8c6" radius={[4, 4, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="input" name="Input Credit" fill="#3c8054" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -343,19 +328,19 @@ export const GSTDashboardView: React.FC<GSTDashboardViewProps> = ({
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={charts.monthly_net_payable_trend} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 12, fill: '#475569' }} axisLine={false} tickLine={false} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#efebe3" />
+                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#5e574b' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 12, fill: '#5e574b' }} axisLine={false} tickLine={false} tickFormatter={v => `₹${(v / 1000).toFixed(0)}k`} />
                 <Tooltip
                   formatter={(value: any) => [`₹${Number(value).toLocaleString('en-IN')}`, 'Net Cash Payable']}
-                  contentStyle={{ borderRadius: '1rem', border: '1px solid #e2e8f0', fontSize: '11px' }}
+                  contentStyle={{ borderRadius: '1rem', border: '1px solid #e2ddd2', fontSize: '11px' }}
                 />
                 <Line
                   type="monotone"
                   dataKey="net_payable"
-                  stroke="#6366f1"
+                  stroke="#476a93"
                   strokeWidth={3}
-                  dot={{ r: 4, fill: '#6366f1' }}
+                  dot={{ r: 4, fill: '#476a93' }}
                   activeDot={{ r: 6 }}
                 />
               </LineChart>

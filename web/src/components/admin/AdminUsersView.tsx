@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Search, LogOut, RefreshCw } from 'lucide-react';
 import { AdminRole, AdminUserSummary } from '@yorbalance/shared';
 import { adminApi } from '../../lib/adminApi';
+import { canActOnShops } from '@yorbalance/shared';
 
 export const AdminUsersView: React.FC<{ adminRole: AdminRole | null }> = ({ adminRole }) => {
   const [users, setUsers] = useState<AdminUserSummary[] | null>(null);
@@ -10,7 +11,7 @@ export const AdminUsersView: React.FC<{ adminRole: AdminRole | null }> = ({ admi
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const canAct = adminRole === 'super_admin' || adminRole === 'support';
+  const canAct = canActOnShops(adminRole);
 
   const load = async () => {
     setError(null);
@@ -88,7 +89,7 @@ export const AdminUsersView: React.FC<{ adminRole: AdminRole | null }> = ({ admi
           <div className="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-hidden">
             <div className="max-h-[65vh] overflow-y-auto">
               <table className="w-full text-left border-collapse text-[13px]">
-                <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-[11px] uppercase font-bold text-slate-500">
+                <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
                   <tr>
                     <th className="px-4 py-3">Email</th>
                     <th className="px-4 py-3">Shop</th>

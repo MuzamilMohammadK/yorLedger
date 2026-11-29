@@ -105,7 +105,7 @@ export const LedgerPage: React.FC = () => {
             {!statement.length && <p className="p-4 text-base text-slate-500">{t('no_bills')}</p>}
             <div className="w-full overflow-x-hidden" data-no-swipe>
               <table className="w-full table-fixed">
-                <thead><tr className="text-left text-xs uppercase text-slate-500 border-b border-slate-100">
+                <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-100">
                   <th className="w-[96px] px-3 py-2.5">{t('col_date')}</th>
                   <th className="px-3 py-2.5">{t('col_details')}</th>
                   <th className="w-[100px] sm:w-[120px] px-3 py-2.5 text-right">{t('col_amount')}</th>

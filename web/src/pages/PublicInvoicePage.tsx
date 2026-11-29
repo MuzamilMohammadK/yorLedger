@@ -182,9 +182,6 @@ export const PublicInvoicePage: React.FC = () => {
     <div className="min-h-[100dvh] bg-slate-100 flex flex-col">
       <header className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
-            <FileText className="w-5 h-5" />
-          </div>
           <div className="min-w-0">
             <h1 className="text-base font-bold text-slate-900 truncate">{meta?.shopName || 'YorLedger Invoice'}</h1>
             {meta?.invoiceNo && <p className="text-xs text-slate-500">Invoice No: {meta.invoiceNo}</p>}

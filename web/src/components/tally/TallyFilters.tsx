@@ -150,7 +150,7 @@ export const TallyFilters: React.FC<Props> = ({ filter, parties, partyLabel = 'P
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end">
-        <label className="text-xs font-bold uppercase text-slate-600">
+        <label className="text-xs font-bold text-slate-600">
           HSN code (prefix)
           <input
             type="text"
@@ -161,7 +161,7 @@ export const TallyFilters: React.FC<Props> = ({ filter, parties, partyLabel = 'P
           />
         </label>
 
-        <div className="text-xs font-bold uppercase text-slate-600">
+        <div className="text-xs font-bold text-slate-600">
           <span>{partyLabel}</span>
           <div className="mt-1 space-y-1">
             <div className="relative">
@@ -190,7 +190,7 @@ export const TallyFilters: React.FC<Props> = ({ filter, parties, partyLabel = 'P
           </div>
         </div>
 
-        <div className="text-xs font-bold uppercase text-slate-600">
+        <div className="text-xs font-bold text-slate-600">
           <span>Show</span>
           <div className="mt-1 grid grid-cols-4 rounded-xl border border-slate-300 bg-slate-50 p-1 h-10">
             {(['SALES', 'PURCHASES', 'PRODUCTION', 'ALL'] as TallyShowType[]).map(t => (

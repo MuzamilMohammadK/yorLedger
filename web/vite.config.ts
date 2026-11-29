@@ -31,8 +31,8 @@ export default defineConfig({
         description: 'Ledger, GST billing, and stock management for silk and saree shops',
         start_url: '/',
         scope: '/',
-        theme_color: '#4338ca',
-        background_color: '#f8fafc',
+        theme_color: '#284567',
+        background_color: '#f7f5f0',
         display: 'standalone',
         icons: [
           {

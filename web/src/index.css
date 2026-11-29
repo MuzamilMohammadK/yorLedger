@@ -1,15 +1,70 @@
+/* Self-hosted type (works offline in the APK and desktop app).
+   Hind covers Latin + Devanagari; Guntur / Madurai / Mysuru are the same design for
+   Telugu / Tamil / Kannada. Only the scripts a screen actually uses are downloaded. */
+@import '@fontsource/hind/400.css';
+@import '@fontsource/hind/500.css';
+@import '@fontsource/hind/600.css';
+@import '@fontsource/hind/700.css';
+@import '@fontsource/hind/devanagari-400.css';
+@import '@fontsource/hind/devanagari-600.css';
+@import '@fontsource/hind-guntur/telugu-400.css';
+@import '@fontsource/hind-guntur/telugu-600.css';
+@import '@fontsource/hind-madurai/tamil-400.css';
+@import '@fontsource/hind-madurai/tamil-600.css';
+@import '@fontsource/hind-mysuru/kannada-400.css';
+@import '@fontsource/hind-mysuru/kannada-600.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import '@fontsource/ibm-plex-mono/600.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* ------------------------------------------------------------------
+   Khata book base: paper, ink, ruled lines. See tailwind.config.js.
+   ------------------------------------------------------------------ */
 :root {
-  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  font-family: 'Hind', 'Hind Guntur', 'Hind Madurai', 'Hind Mysuru', system-ui, sans-serif;
+  color-scheme: light;
+  --paper: #f7f5f0;
+  --ink: #211e1a;
+  --rule: #e2ddd2;
+  --accent: #284567;
 }
 
+body {
+  background-color: var(--paper);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 {
+  letter-spacing: -0.005em;
+  line-height: 1.25;
+}
+
+/* Amounts and quantities line up like ledger columns. */
 .tx-num,
-.tabular-nums {
+.tabular-nums,
+.font-mono {
   font-variant-numeric: tabular-nums lining-nums;
 }
+.font-mono { letter-spacing: 0; }
+
+/* One clear focus style everywhere (keyboard users), instead of glows. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+button:focus:not(:focus-visible) { outline: none; }
+
+::selection { background: #bac9dc; color: #14120f; }
+
+/* Dialog backdrop: plain dim, no frosted glass. */
+.fixed.inset-0[class*="bg-slate-900/"] { background-color: rgba(20, 18, 15, 0.45); }
 
 .no-scrollbar {
   scrollbar-width: none;
@@ -33,22 +88,23 @@
    §12.8 Dark theme. The UI uses a small palette of utility classes, so
    dark mode remaps those classes when <html class="dark"> is set.
    ------------------------------------------------------------------ */
-html.dark body { background: #0b1220; color: #e2e8f0; }
-html.dark .bg-white { background-color: #111827; }
-html.dark .bg-slate-50 { background-color: #0b1220; }
-html.dark .bg-slate-100 { background-color: #1f2937; }
-html.dark .bg-slate-200 { background-color: #334155; }
-html.dark .hover\:bg-slate-50:hover, html.dark .hover\:bg-slate-100:hover { background-color: #1f2937; }
-html.dark .text-slate-900, html.dark .text-slate-800 { color: #f1f5f9; }
-html.dark .text-slate-700 { color: #e2e8f0; }
-html.dark .text-slate-600 { color: #cbd5e1; }
-html.dark .text-slate-500 { color: #94a3b8; }
-html.dark .text-slate-400 { color: #64748b; }
-html.dark .border-slate-100, html.dark .border-slate-200 { border-color: #1f2937; }
-html.dark .border-slate-300 { border-color: #334155; }
-html.dark .divide-slate-100 > * + *, html.dark .divide-slate-200 > * + * { border-color: #1f2937; }
-html.dark input, html.dark select, html.dark textarea { color: #f1f5f9; }
-html.dark input::placeholder, html.dark textarea::placeholder { color: #64748b; }
+html.dark { color-scheme: dark; --paper: #16140f; --ink: #f2eee6; --rule: #3a352d; --accent: #90a8c6; }
+html.dark body { background: #16140f; color: #e7e1d6; }
+html.dark .bg-white { background-color: #1e1b16; }
+html.dark .bg-slate-50 { background-color: #16140f; }
+html.dark .bg-slate-100 { background-color: #2a2620; }
+html.dark .bg-slate-200 { background-color: #3a352d; }
+html.dark .hover\:bg-slate-50:hover, html.dark .hover\:bg-slate-100:hover { background-color: #2a2620; }
+html.dark .text-slate-900, html.dark .text-slate-800 { color: #f2eee6; }
+html.dark .text-slate-700 { color: #e7e1d6; }
+html.dark .text-slate-600 { color: #cdc5b7; }
+html.dark .text-slate-500 { color: #a39b8c; }
+html.dark .text-slate-400 { color: #7f7768; }
+html.dark .border-slate-100, html.dark .border-slate-200 { border-color: #2a2620; }
+html.dark .border-slate-300 { border-color: #3a352d; }
+html.dark .divide-slate-100 > * + *, html.dark .divide-slate-200 > * + * { border-color: #2a2620; }
+html.dark input, html.dark select, html.dark textarea { color: #f2eee6; }
+html.dark input::placeholder, html.dark textarea::placeholder { color: #7f7768; }
 /* Tinted cards and badges */
 html.dark .bg-emerald-50, html.dark .bg-emerald-100 { background-color: rgba(16, 185, 129, 0.15); }
 html.dark .bg-rose-50, html.dark .bg-rose-100 { background-color: rgba(244, 63, 94, 0.15); }
@@ -59,17 +115,16 @@ html.dark .border-emerald-200 { border-color: rgba(16, 185, 129, 0.4); }
 html.dark .border-rose-200, html.dark .border-rose-300 { border-color: rgba(244, 63, 94, 0.4); }
 html.dark .border-amber-200, html.dark .border-amber-300 { border-color: rgba(245, 158, 11, 0.4); }
 html.dark .border-indigo-300 { border-color: rgba(99, 102, 241, 0.5); }
-html.dark .text-emerald-700, html.dark .text-emerald-800, html.dark .text-emerald-900 { color: #6ee7b7; }
-html.dark .text-rose-600, html.dark .text-rose-700, html.dark .text-rose-800, html.dark .text-rose-900 { color: #fda4af; }
-html.dark .text-amber-700, html.dark .text-amber-800, html.dark .text-amber-900 { color: #fcd34d; }
-html.dark .text-sky-800, html.dark .text-sky-900 { color: #7dd3fc; }
-html.dark .text-indigo-700, html.dark .text-indigo-800, html.dark .text-indigo-900 { color: #a5b4fc; }
+html.dark .text-emerald-700, html.dark .text-emerald-800, html.dark .text-emerald-900 { color: #9fcfab; }
+html.dark .text-rose-600, html.dark .text-rose-700, html.dark .text-rose-800, html.dark .text-rose-900 { color: #e7a395; }
+html.dark .text-amber-700, html.dark .text-amber-800, html.dark .text-amber-900 { color: #e2c27a; }
+html.dark .text-sky-800, html.dark .text-sky-900 { color: #a9bfda; }
+html.dark .text-indigo-700, html.dark .text-indigo-800, html.dark .text-indigo-900 { color: #a9bfda; }
 
 /* Gradient page backgrounds and translucent surfaces */
-html.dark [class*="bg-gradient-to"] { background-image: none; background-color: #0b1220; }
-html.dark [class*="bg-white/"] { background-color: rgba(17, 24, 39, 0.95); }
-html.dark [class*="bg-amber-50/"], html.dark [class*="bg-slate-50/"] { background-color: rgba(31, 41, 55, 0.6); }
-html.dark [class*="text-brand-9"] { color: #fda4af; }
+html.dark [class*="bg-white/"] { background-color: rgba(30, 27, 22, 0.97); }
+html.dark [class*="bg-amber-50/"], html.dark [class*="bg-slate-50/"] { background-color: rgba(42, 38, 32, 0.6); }
+html.dark [class*="text-brand-9"] { color: #e7a395; }
 html.dark [class*="shadow"] { box-shadow: none; }
 
 @media print {
@@ -137,7 +192,7 @@ html.dark [class*="shadow"] { box-shadow: none; }
       "name name remove"
       "qty rate amount" !important;
     gap: 10px !important;
-    border: 1px solid #e2e8f0;
+    border: 1px solid #e7e1d6;
     border-radius: 12px;
     padding: 12px;
     background: #ffffff;
@@ -241,3 +296,6 @@ html.dark [class*="shadow"] { box-shadow: none; }
 }
 
 
+
+/* Placeholders stay in the reading font even in figure (mono) inputs. */
+.font-mono::placeholder { font-family: "Hind", system-ui, sans-serif; letter-spacing: 0; }

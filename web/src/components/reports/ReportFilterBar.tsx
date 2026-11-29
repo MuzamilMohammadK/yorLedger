@@ -37,7 +37,7 @@ export const ReportFilterBar: React.FC<Props> = ({ filters, onChange, onExportCs
 
   const fields = (
     <div className="flex flex-wrap items-end gap-2.5 flex-1 min-w-0">
-      <label className="text-xs font-bold uppercase text-slate-600 min-w-[140px] flex-1 max-w-[190px]">{t('report_period')}
+      <label className="text-xs font-bold text-slate-600 min-w-[140px] flex-1 max-w-[190px]">{t('report_period')}
         <select value={mode} onChange={e => setMode(e.target.value as Mode)} className={`${field} mt-1`}>
           <option value="year">{t('whole_year')}</option><option value="quarter">{t('quarter')}</option>
           <option value="month">{t('month')}</option><option value="range">{t('custom_range')}</option>
@@ -45,14 +45,14 @@ export const ReportFilterBar: React.FC<Props> = ({ filters, onChange, onExportCs
         </select>
       </label>
       {mode !== 'range' && mode !== 'month' && mode !== 'all' && (
-        <label className="text-xs font-bold uppercase text-slate-600 min-w-[140px] flex-1 max-w-[190px]">{t('fy')}
+        <label className="text-xs font-bold text-slate-600 min-w-[140px] flex-1 max-w-[190px]">{t('fy')}
           <select value={filters.financialYear ?? fys[0].value} onChange={e => onChange({ ...filters, financialYear: e.target.value })} className={`${field} mt-1`}>
             {fys.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
           </select>
         </label>
       )}
       {mode === 'quarter' && (
-        <label className="text-xs font-bold uppercase text-slate-600 min-w-[140px] flex-1 max-w-[190px]">{t('quarter')}
+        <label className="text-xs font-bold text-slate-600 min-w-[140px] flex-1 max-w-[190px]">{t('quarter')}
           <select value={filters.quarter ?? 'Q1'} onChange={e => onChange({ ...filters, quarter: e.target.value })} className={`${field} mt-1`}>
             <option value="Q1">Q1 (Apr–Jun)</option><option value="Q2">Q2 (Jul–Sep)</option>
             <option value="Q3">Q3 (Oct–Dec)</option><option value="Q4">Q4 (Jan–Mar)</option>
@@ -60,18 +60,18 @@ export const ReportFilterBar: React.FC<Props> = ({ filters, onChange, onExportCs
         </label>
       )}
       {mode === 'month' && (
-        <label className="text-xs font-bold uppercase text-slate-600 min-w-[150px] flex-1 max-w-[190px]">{t('month')}
+        <label className="text-xs font-bold text-slate-600 min-w-[150px] flex-1 max-w-[190px]">{t('month')}
           <input type="month" value={filters.month ?? ''} onChange={e => onChange({ ...filters, month: e.target.value || undefined })} className={`${field} mt-1`} />
         </label>
       )}
       {mode === 'range' && (
         <>
-          <label className="text-xs font-bold uppercase text-slate-600 min-w-[140px] flex-1 max-w-[175px]">{t('from_date')}<input type="date" value={filters.from ?? ''} onChange={e => onChange({ ...filters, from: e.target.value || undefined })} className={`${field} mt-1`} /></label>
-          <label className="text-xs font-bold uppercase text-slate-600 min-w-[140px] flex-1 max-w-[175px]">{t('to_date')}<input type="date" value={filters.to ?? ''} onChange={e => onChange({ ...filters, to: e.target.value || undefined })} className={`${field} mt-1`} /></label>
+          <label className="text-xs font-bold text-slate-600 min-w-[140px] flex-1 max-w-[175px]">{t('from_date')}<input type="date" value={filters.from ?? ''} onChange={e => onChange({ ...filters, from: e.target.value || undefined })} className={`${field} mt-1`} /></label>
+          <label className="text-xs font-bold text-slate-600 min-w-[140px] flex-1 max-w-[175px]">{t('to_date')}<input type="date" value={filters.to ?? ''} onChange={e => onChange({ ...filters, to: e.target.value || undefined })} className={`${field} mt-1`} /></label>
         </>
       )}
       {showPartySearch && (
-        <label className="text-xs font-bold uppercase text-slate-600 min-w-[180px] flex-1 max-w-[240px]">{t('party_filter')}
+        <label className="text-xs font-bold text-slate-600 min-w-[180px] flex-1 max-w-[240px]">{t('party_filter')}
           <div className="relative mt-1">
             <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
             <input value={filters.partySearch ?? ''} onChange={e => onChange({ ...filters, partySearch: e.target.value })} placeholder={t('search_party_gstin')} className={`${field} pl-9`} />

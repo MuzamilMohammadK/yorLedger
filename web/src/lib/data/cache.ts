@@ -152,6 +152,8 @@ class ShopCache {
     return this.raw.parties.get(id);
   }
   rawBills() { return [...this.raw.bills.values()].filter(b => !b.deleted_at); }
+  /** Including soft-deleted bills (their numbers still count in the invoice series). */
+  rawAllBills() { return [...this.raw.bills.values()]; }
   rawReturns() { return [...this.raw.returns.values()]; }
   rawStockMovements() { return [...this.raw.stockMovements.values()]; }
   rawPolishing() { return [...this.raw.polishing.values()]; }

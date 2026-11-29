@@ -97,7 +97,7 @@ export const AdminAuditView: React.FC = () => {
           <div className="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-hidden">
             <div className="max-h-[65vh] overflow-y-auto">
               <table className="w-full text-left border-collapse text-[13px]">
-                <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-[11px] uppercase font-bold text-slate-500">
+                <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
                   <tr>
                     <th className="px-4 py-3 whitespace-nowrap">Time</th>
                     <th className="px-4 py-3">Admin</th>
@@ -114,7 +114,7 @@ export const AdminAuditView: React.FC = () => {
                       </td>
                       <td className="px-4 py-2.5">
                         <span className="font-semibold text-slate-900">{r.admin_email}</span>
-                        <span className="ml-1.5 text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                        <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
                           {r.admin_role}
                         </span>
                       </td>

@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 // §19.3 end-to-end flow against the Firebase emulators (see package.json "test:e2e").
 export default defineConfig({
   testDir: '.',
-  testMatch: 'flow.spec.ts',
+  testMatch: /(flow|network-looms)\.spec\.ts/,
   timeout: 120_000,
   expect: { timeout: 10_000 },
   retries: process.env.CI ? 1 : 0,

@@ -94,7 +94,7 @@ export const AdminHealthView: React.FC = () => {
               return (
                 <div key={svc.key} className="bg-white rounded-2xl border border-slate-200 p-4 flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-xs font-bold uppercase text-slate-500">{svc.label}</p>
+                    <p className="text-xs font-bold text-slate-500">{svc.label}</p>
                     <p className="mt-1 text-lg font-extrabold text-slate-900 flex items-center gap-1.5">
                       <Icon className={`w-5 h-5 ${ui.iconCls}`} />
                       <span>{ui.label}</span>
@@ -112,12 +112,12 @@ export const AdminHealthView: React.FC = () => {
           {/* Error Rate & Failed Logins */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="bg-white rounded-2xl border border-slate-200 p-4">
-              <p className="text-xs font-bold uppercase text-slate-500">Error count (24h)</p>
+              <p className="text-xs font-bold text-slate-500">Error count (24h)</p>
               <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">{health.error_rate_24h}</p>
               <p className="mt-1 text-xs text-slate-500">Logged across systemErrors</p>
             </div>
             <div className="bg-white rounded-2xl border border-slate-200 p-4">
-              <p className="text-xs font-bold uppercase text-slate-500">Failed logins (24h)</p>
+              <p className="text-xs font-bold text-slate-500">Failed logins (24h)</p>
               <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">{health.failed_logins_24h}</p>
               <p className="mt-1 text-xs text-slate-500">Last 24 hours</p>
             </div>
@@ -131,11 +131,11 @@ export const AdminHealthView: React.FC = () => {
               <div className="h-48">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={health.history_24h}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2ddd2" />
                     <XAxis dataKey="timestamp" tickFormatter={t => String(t).slice(11, 16)} fontSize={11} />
                     <YAxis fontSize={11} />
                     <Tooltip />
-                    <Line type="linear" dataKey="latency_ms" name="Latency (ms)" stroke="#4338ca" strokeWidth={2} dot={false} />
+                    <Line type="linear" dataKey="latency_ms" name="Latency (ms)" stroke="#284567" strokeWidth={2} dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -170,7 +170,7 @@ export const AdminHealthView: React.FC = () => {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-[13px]">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase font-bold text-slate-500">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
                     <tr>
                       <th className="px-4 py-2.5">Message</th>
                       <th className="px-4 py-2.5 text-right">Count</th>

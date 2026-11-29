@@ -12,6 +12,8 @@ import {
 import { getMe, registerShop as registerShopDoc, watchShop, latestVerification as fetchLatestVerification } from '../lib/data/session';
 import { AdminRole, User, Shop, ShopVerification, RegisterShopPayload } from '@yorbalance/shared';
 import { setActiveShop } from '../lib/api';
+import { sendEmailVerification } from 'firebase/auth';
+import { resolveAdminRole } from '../lib/adminAccess';
 
 interface AuthContextType {
   user: User | null;
@@ -26,6 +28,7 @@ interface AuthContextType {
   loginWithEmail: (email: string, pass: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   loginAsAdmin: (email: string, pass: string) => Promise<void>;
+  loginAsAdminWithGoogle: () => Promise<void>;
   registerShop: (email: string, pass: string, shopPayload: Omit<RegisterShopPayload, 'email'>) => Promise<void>;
   sendResetEmail: (email: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -59,13 +62,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshSession = useCallback(async () => {
     try {
       if (auth.currentUser) {
-        const tok = await auth.currentUser.getIdTokenResult();
-        if (tok.claims.admin === true) {
-          const r = typeof tok.claims.adminRole === 'string' ? (tok.claims.adminRole as AdminRole) : 'super_admin';
-          setAdminRole(r);
-        } else {
-          setAdminRole(null);
-        }
+        setAdminRole(await resolveAdminRole());
       } else {
         setAdminRole(null);
       }
@@ -132,16 +129,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await refreshSession();
     });
 
-  // Admin access is decided only by the `admin` custom claim (scripts/set-admin.mjs).
+  // Admin access: super-admin email, custom claim, portal membership or a pending invite
+  // (see lib/adminAccess.ts). Invites need a verified email.
+  const requireAdminAfterSignIn = async () => {
+    const u = auth.currentUser!;
+    if (!(await resolveAdminRole(true))) {
+      if (!u.emailVerified) {
+        try { await sendEmailVerification(u); } catch { /* rate limited */ }
+        await signOut(auth);
+        throw new Error('Please verify your email first. We sent a link to your inbox; open it, then sign in again.');
+      }
+      await signOut(auth);
+      throw new Error('This account does not have administrator access.');
+    }
+    await refreshSession();
+  };
   const loginAsAdmin = (email: string, pass: string) =>
     withLoading(async () => {
-      const cred = await signInWithEmailAndPassword(auth, email.trim(), pass);
-      const token = await cred.user.getIdTokenResult(true);
-      if (token.claims.admin !== true) {
-        await signOut(auth);
-        throw new Error('This account does not have administrator access.');
-      }
-      await refreshSession();
+      await signInWithEmailAndPassword(auth, email.trim(), pass);
+      await requireAdminAfterSignIn();
+    });
+  const loginAsAdminWithGoogle = () =>
+    withLoading(async () => {
+      await signInWithPopup(auth, new GoogleAuthProvider());
+      await requireAdminAfterSignIn();
     });
 
   const loginWithGoogle = () =>
@@ -185,6 +196,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithEmail,
         loginWithGoogle,
         loginAsAdmin,
+        loginAsAdminWithGoogle,
         registerShop,
         sendResetEmail,
         logout,

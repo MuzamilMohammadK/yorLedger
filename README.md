@@ -65,13 +65,47 @@ shops/{shopId}/loomLogs/{id}        append-only: STATUS | ATTENDANCE | WORK | YA
   repair / spares / power expenses. Every entry is voidable with a reason; linked yarn and stock rows are voided with it. Movement tables support `ACTIVE`/`VOID` with mandatory void reasons, negative-stock safety checks, non-clamped raw yarn inventory, weaver yarn reconciliation & wages due math, and oldest-first polishing payment allocation (`migrations/013_stock_rework.sql`).
 - Reference SQL schemas are documented in `migrations/012_tally_and_polish.sql` and `migrations/013_stock_rework.sql`.
 
+## GST network (one GSTIN, one shop)
+- `gstinRegistry/{GSTIN}` locks a GSTIN to one shop. Registration is refused, live on the form, when the GSTIN is
+  already registered; `firestore.rules` only accept a new shop together with its lock.
+- Every SALE bill to a party with a valid GSTIN is copied (same transaction) to `gstinInbox/{buyer GSTIN}/bills`.
+  The buyer, whenever they join or already use YorLedger, sees them under **Bills received** and adds one as a purchase
+  in one tap (the supplier party is created from the GSTIN). A purchase already in the books with the same supplier
+  GSTIN and bill number is recognised, so nothing is entered twice. Deleting the sale marks the copy cancelled.
+- Shops that existed before this share their past sale bills once (`settings/network.backfill_v1`).
+
+## Smart entry checks
+`shared/src/entryChecks.ts` (unit-tested) runs on the shop's own data and shows **Check these entries** on the
+dashboard: invalid / duplicate / own party GSTIN, wrong CGST+SGST vs IGST for the party state, unusual GST slab,
+totals or amount-due that do not add up, future-dated or backdated (>30 days) bills, duplicate purchase bills,
+missing sale invoice numbers per financial year, cash of ₹2 lakh or more on a sale (incl. split, sec. 269ST),
+cash over ₹10,000 a day to a supplier (sec. 40A(3)), cheques pending over 3 months, B2C-Large and e-way-bill reminders.
+
+## Admin portal and team
+- **Super admin**: `muzamilmohammadk@gmail.com` (verified email; Google sign-in or a verified password account),
+  or the legacy custom claim from `scripts/set-admin.mjs`.
+- **Admin team** tab: the super admin invites **trustees**; trustees invite **support** and **viewer** members.
+  An invite (`adminInvites/{email}`) becomes `adminMembers/{uid}` the first time that verified email signs in to the
+  admin portal. Remove a member to take access away. No Cloud Functions needed.
+- **Risk & fraud** tab: scans every approved shop (admins have read-only access to shop records) and ranks shops by
+  risk: duplicate GSTIN across shops, GSTIN locked to another shop, shared phone / email, shop state vs GSTIN,
+  circular sales between two shops, sudden sales jumps, many deleted bills, sales to invalid GSTINs, plus every
+  entry check above. Filter, sort by risk / sales / cash, open the shop, export CSV.
+
+## Look and feel
+A khata book, not a SaaS dashboard (`web/tailwind.config.js`): paper and ink neutrals, one blue-ink accent,
+red for money owed, green for money received, ochre for attention; flat surfaces with hairline borders; no
+gradients, glass blur, glows or decorative icon tiles; sentence-case labels. Type is **Hind** with Hind Guntur /
+Madurai / Mysuru for Telugu / Tamil / Kannada (one typeface across all five languages) and IBM Plex Mono for
+figures, self-hosted via `@fontsource` so the APK and desktop app work offline.
+
 ## Tests (§19)
 
 | Suite | What | Where |
 | --- | --- | --- |
 | `npm test` | Shared domain: tax split, rounding, returns (incl. 200,000 / 100 / 50), invoice / phone / GSTIN, payments, dashboard, reports, scanning parsers | anywhere |
 | `npm run test:rules` | Firestore security rules on the emulator: tenant isolation, approval gate, duplicate SALE invoice, payment ≤ due, unique UTR, immutable snapshots, append-only audit | needs Java + firebase-tools |
-| `npm run test:e2e` | Playwright, phone + desktop: register → admin approval → parties → sale / purchase / job work → return → cash / cheque / NEFT → dues → reports → notifications → settings | after an emulator build (see `.github/workflows/ci.yml`) |
+| `npm run test:e2e` | Playwright, phone + desktop: register → admin approval → parties → sale / purchase / job work → return → cash / cheque / NEFT → dues → reports → notifications → settings; plus GST network (GSTIN refused, sale reaches buyer, one-tap import), own looms (yarn in → sarees out weight check, repair) and admin Risk scan + team invite | after an emulator build (see `.github/workflows/ci.yml`) |
 
 CI runs all three on every push, and uploads screenshots of every screen as the `e2e-screens-and-report` artifact.
 

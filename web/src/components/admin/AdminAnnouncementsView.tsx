@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Megaphone, AlertTriangle, MessageSquare } from 'lucide-react';
 import { AdminAnnouncementConfig, AdminFeedbackItem, AdminRole } from '@yorbalance/shared';
 import { adminApi } from '../../lib/adminApi';
+import { canActOnShops } from '@yorbalance/shared';
 
 export const AdminAnnouncementsView: React.FC<{ adminRole: AdminRole | null }> = ({ adminRole }) => {
   const [form, setForm] = useState<AdminAnnouncementConfig>({
@@ -18,7 +19,7 @@ export const AdminAnnouncementsView: React.FC<{ adminRole: AdminRole | null }> =
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const canAct = adminRole === 'super_admin' || adminRole === 'support';
+  const canAct = canActOnShops(adminRole);
 
   const load = async () => {
     try {

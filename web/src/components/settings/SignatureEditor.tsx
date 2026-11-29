@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Upload, Trash2, Sparkles, Check, X } from 'lucide-react';
+import { Upload, Trash2, Eraser, Check, X } from 'lucide-react';
 
 interface Props {
   currentUrl?: string | null;
@@ -185,13 +185,13 @@ export const SignatureEditor: React.FC<Props> = ({ currentUrl, busy = false, onU
       {rawDataUrl && (
         <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-3">
           <div className="bg-white rounded-lg border border-slate-200 p-3 flex items-center justify-center min-h-[84px]"
-            style={{ backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)', backgroundSize: '10px 10px' }}>
+            style={{ backgroundImage: 'radial-gradient(#cdc6b8 1px, transparent 1px)', backgroundSize: '10px 10px' }}>
             {processedPreview && <img src={processedPreview} alt="Signature preview" className="max-h-16 max-w-full object-contain" />}
           </div>
           <div className="flex flex-wrap gap-3 text-xs">
             <label className="inline-flex items-center gap-1.5 font-medium text-slate-700 cursor-pointer">
               <input type="checkbox" checked={makeTransparent} onChange={e => setMakeTransparent(e.target.checked)} className="rounded" />
-              <Sparkles className="w-3.5 h-3.5 text-indigo-600" /> Make white background transparent
+              <Eraser className="w-3.5 h-3.5 text-indigo-600" /> Make white background transparent
             </label>
             <label className="inline-flex items-center gap-1.5 font-medium text-slate-700 cursor-pointer">
               <input type="checkbox" checked={trimEdges} onChange={e => setTrimEdges(e.target.checked)} className="rounded" />

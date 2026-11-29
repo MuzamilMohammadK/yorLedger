@@ -154,7 +154,7 @@ export const PartiesPage: React.FC = () => {
       {/* Container-query responsive list / table (scrolls inside its own area) */}
       {!!list.length && (
         <div className="parties-table-wrap rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100">
-          <div className="parties-head bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-600">
+          <div className="parties-head bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
             <div>{t('business_name')}</div>
             <div>{t('col_type')}</div>
             <div>{t('owner_name')}</div>

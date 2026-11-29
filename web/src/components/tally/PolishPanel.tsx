@@ -54,22 +54,22 @@ export const PolishPanel: React.FC<Props> = ({ summary, entries, parties, defaul
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
-          <p className="text-[11px] font-bold uppercase text-slate-500">Entries</p>
+          <p className="text-[11px] font-bold text-slate-500">Entries</p>
           <p className="mt-0.5 text-xl font-extrabold text-slate-900 tabular-nums">{summary.entries_count}</p>
         </div>
         <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
-          <p className="text-[11px] font-bold uppercase text-slate-500">Total No. of sarees</p>
+          <p className="text-[11px] font-bold text-slate-500">Total No. of sarees</p>
           <p className="mt-0.5 text-xl font-extrabold text-indigo-700 tabular-nums">{summary.total_sarees}</p>
           <p className="text-[11px] text-slate-500 tabular-nums">{summary.pending_sarees} with polishers</p>
         </div>
         <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
-          <p className="text-[11px] font-bold uppercase text-slate-500">Average unit price</p>
+          <p className="text-[11px] font-bold text-slate-500">Average unit price</p>
           <p className="mt-0.5 text-xl font-extrabold text-slate-900 tabular-nums">
             {formatPaiseToINR(summary.avg_unit_price_paise, true)}
           </p>
         </div>
         <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
-          <p className="text-[11px] font-bold uppercase text-slate-500">Total cost</p>
+          <p className="text-[11px] font-bold text-slate-500">Total cost</p>
           <p className="mt-0.5 text-xl font-extrabold text-emerald-700 tabular-nums">
             {formatPaiseToINR(summary.total_cost_paise, true)}
           </p>
@@ -84,7 +84,7 @@ export const PolishPanel: React.FC<Props> = ({ summary, entries, parties, defaul
         <div className="overflow-x-auto rounded-xl border border-slate-200">
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase font-bold text-slate-500">
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
                 <th className="px-3 py-2">Polisher</th>
                 <th className="px-3 py-2 text-right">Entries</th>
                 <th className="px-3 py-2 text-right">Sarees</th>
@@ -117,7 +117,7 @@ export const PolishPanel: React.FC<Props> = ({ summary, entries, parties, defaul
         <div className="overflow-x-auto rounded-xl border border-slate-200">
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase font-bold text-slate-500">
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
                 <th className="px-3 py-2 whitespace-nowrap">Date</th>
                 <th className="px-3 py-2">Polisher</th>
                 <th className="px-3 py-2">HSN / Item</th>

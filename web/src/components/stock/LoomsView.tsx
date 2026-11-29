@@ -26,7 +26,7 @@ interface Props {
 }
 
 const INPUT = 'w-full h-12 px-3 rounded-xl border border-slate-300 text-base bg-white focus:border-brand-700 focus:outline-none';
-const LABEL = 'block text-xs font-bold text-slate-700 uppercase mb-1';
+const LABEL = 'block text-xs font-bold text-slate-700 mb-1';
 
 const STATUS_META: Record<LoomStatus, { label: string; cls: string; icon: typeof PlayCircle }> = {
   WORKING: { label: 'Working', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200', icon: PlayCircle },
@@ -40,6 +40,8 @@ const KIND_LABEL: Record<LoomLogKind, string> = {
   RENT_RECEIPT: 'Money received', EXPENSE: 'Expense'
 };
 
+/** YYYY-MM-DD → DD/MM/YYYY (how the rest of the app shows dates). */
+const dmy = (d?: string | null) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : d ?? '');
 const rupeesToPaise = (v: string) => Math.round((parseFloat(v) || 0) * 100);
 const paiseToRupees = (p: number) => (p ? (p / 100).toString() : '');
 const bpToPct = (bp: number) => (bp / 100).toString();
@@ -49,13 +51,29 @@ const monthLabel = (ym: string) => {
   return new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'short', year: 'numeric' });
 };
 
-function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+/**
+ * A labelled field. Inputs / selects get an explicit <label for> (wrapping a <select> in a label
+ * adds the chosen option to its name). `group` is for button groups, which a label cannot name.
+ */
+function Field({ label, children, hint, group }: { label: string; children: React.ReactNode; hint?: string; group?: boolean }) {
+  const id = React.useId();
+  const hintEl = hint && <span id={`${id}-hint`} className="block text-xs text-slate-500 mt-1">{hint}</span>;
+  if (group || !React.isValidElement(children)) {
+    return (
+      <div role={group ? 'group' : undefined} aria-labelledby={`${id}-l`}>
+        <span id={`${id}-l`} className={LABEL}>{label}</span>
+        {children}
+        {hintEl}
+      </div>
+    );
+  }
+  const child = React.cloneElement(children as React.ReactElement<any>, { id, 'aria-describedby': hint ? `${id}-hint` : undefined });
   return (
-    <label className="block">
-      <span className={LABEL}>{label}</span>
-      {children}
-      {hint && <span className="block text-xs text-slate-500 mt-1">{hint}</span>}
-    </label>
+    <div>
+      <label htmlFor={id} className={LABEL}>{label}</label>
+      {child}
+      {hintEl}
+    </div>
   );
 }
 
@@ -148,16 +166,16 @@ const LoomFormSheet: React.FC<{ loom: Loom | null; weavers: Weaver[]; onClose: (
 
   return (
     <Sheet title={loom ? `Edit loom ${loom.loom_no}` : 'Add a loom'} onClose={onClose} wide>
-      <form onSubmit={save} className="space-y-5">
+      <form onSubmit={save} className="p-4 sm:p-6 space-y-5">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Loom number"><input required className={INPUT} value={f.loom_no} onChange={e => set({ loom_no: e.target.value })} placeholder="e.g. 1, H-2, P-5" /></Field>
           <Field label="Where"><input className={INPUT} value={f.location} onChange={e => set({ location: e.target.value })} placeholder="Shed / village" /></Field>
         </div>
-        <Field label="Loom type"><Choice label="Loom type" value={f.loom_type} onChange={v => set({ loom_type: v })} options={[['HANDLOOM', 'Handloom'], ['POWERLOOM', 'Powerloom']]} /></Field>
+        <Field group label="Loom type"><Choice label="Loom type" value={f.loom_type} onChange={v => set({ loom_type: v })} options={[['HANDLOOM', 'Handloom'], ['POWERLOOM', 'Powerloom']]} /></Field>
         {!loom && (
-          <Field label="Status now"><Choice label="Status" value={f.status} onChange={v => set({ status: v })} options={[['WORKING', 'Working'], ['IDLE', 'Idle'], ['REPAIR', 'Under repair']]} /></Field>
+          <Field group label="Status now"><Choice label="Status" value={f.status} onChange={v => set({ status: v })} options={[['WORKING', 'Working'], ['IDLE', 'Idle'], ['REPAIR', 'Under repair']]} /></Field>
         )}
-        <Field label="Who runs it"><Choice label="Operation" value={f.operation} onChange={v => set({ operation: v })} options={[['IN_HOUSE', 'We run it'], ['RENTED_OUT', 'Rented to someone']]} /></Field>
+        <Field group label="Who runs it"><Choice label="Operation" value={f.operation} onChange={v => set({ operation: v })} options={[['IN_HOUSE', 'We run it'], ['RENTED_OUT', 'Rented to someone']]} /></Field>
 
         {f.operation === 'RENTED_OUT' && (
           <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 space-y-4">
@@ -181,7 +199,7 @@ const LoomFormSheet: React.FC<{ loom: Loom | null; weavers: Weaver[]; onClose: (
                   {[0, 500, 1200, 1800].map(b => <option key={b} value={b}>{b / 100}%</option>)}
                 </select>
               </Field>
-              <Field label="Rent amount">
+              <Field group label="Rent amount">
                 <Choice label="GST inclusive" value={lease.rent_gst_inclusive ? 'INC' : 'EXC'} onChange={v => setL({ rent_gst_inclusive: v === 'INC' })} options={[['EXC', '+ GST'], ['INC', 'GST included']]} />
               </Field>
             </div>
@@ -190,7 +208,7 @@ const LoomFormSheet: React.FC<{ loom: Loom | null; weavers: Weaver[]; onClose: (
                 Each {lease.rent_period === 'MONTHLY' ? 'month' : lease.rent_period === 'DAILY' ? 'day' : 'saree'}: {formatPaiseToINR(rentPreview.taxable_paise)} + GST {formatPaiseToINR(rentPreview.tax_paise)} = {formatPaiseToINR(rentPreview.total_paise)}
               </p>
             )}
-            <Field label="Yarn (raw material)">
+            <Field group label="Yarn (raw material)">
               <Choice label="Yarn supply" value={lease.yarn_supply} onChange={v => setL({ yarn_supply: v })}
                 options={[['SHOP_FREE', 'We give, free'], ['SHOP_CHARGED', 'We give, they pay'], ['LESSEE', 'They bring own']]} />
             </Field>
@@ -201,8 +219,8 @@ const LoomFormSheet: React.FC<{ loom: Loom | null; weavers: Weaver[]; onClose: (
                 </select>
               </Field>
             )}
-            <Field label="Weaver wages paid by"><Choice label="Wages" value={lease.wages_paid_by} onChange={v => setL({ wages_paid_by: v })} options={[['SHOP', 'We pay'], ['LESSEE', 'They pay']]} /></Field>
-            <Field label="Sarees woven belong to" hint="If they sell the sarees, choose them: sarees will not enter your stock.">
+            <Field group label="Weaver wages paid by"><Choice label="Wages" value={lease.wages_paid_by} onChange={v => setL({ wages_paid_by: v })} options={[['SHOP', 'We pay'], ['LESSEE', 'They pay']]} /></Field>
+            <Field group label="Sarees woven belong to" hint="If they sell the sarees, choose them: sarees will not enter your stock.">
               <Choice label="Output owner" value={lease.output_owner} onChange={v => setL({ output_owner: v })} options={[['LESSEE', 'Them (they sell)'], ['SHOP', 'Us (into our stock)']]} />
             </Field>
           </div>
@@ -223,7 +241,7 @@ const LoomFormSheet: React.FC<{ loom: Loom | null; weavers: Weaver[]; onClose: (
             <Field label="Worker name"><input className={INPUT} value={f.worker_name} onChange={e => set({ worker_name: e.target.value })} /></Field>
             <Field label="Worker phone"><input inputMode="numeric" className={INPUT} value={f.worker_phone} onChange={e => set({ worker_phone: e.target.value })} /></Field>
           </div>
-          <Field label="Wage">
+          <Field group label="Wage">
             <Choice label="Wage type" value={f.wage_type} onChange={v => set({ wage_type: v })} options={[['DAILY', 'Per day'], ['PIECE', 'Per saree'], ['MONTHLY', 'Per month']]} />
           </Field>
           <div className="grid grid-cols-2 gap-3">
@@ -337,7 +355,7 @@ const EntrySheet: React.FC<{ row: LoomRow; kind: EntryKind; rawMaterials: RawMat
 
   return (
     <Sheet title={`Loom ${loom.loom_no} · ${KIND_LABEL[kind]}`} onClose={onClose}>
-      <form onSubmit={save} className="space-y-4">
+      <form onSubmit={save} className="p-4 sm:p-6 space-y-4">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Date"><input type="date" required max={todayIST()} className={INPUT} value={f.date} onChange={e => set({ date: e.target.value })} /></Field>
           {(kind === 'ATTENDANCE' || kind === 'WORK') && (
@@ -346,7 +364,7 @@ const EntrySheet: React.FC<{ row: LoomRow; kind: EntryKind; rawMaterials: RawMat
         </div>
 
         {kind === 'ATTENDANCE' && (
-          <Field label="Today he / she was">
+          <Field group label="Today he / she was">
             <Choice label="Attendance" value={f.attendance} onChange={v => set({ attendance: v })} options={[['PRESENT', 'Present'], ['HALF_DAY', 'Half day'], ['ABSENT', 'Absent']]} />
           </Field>
         )}
@@ -456,7 +474,7 @@ const EntrySheet: React.FC<{ row: LoomRow; kind: EntryKind; rawMaterials: RawMat
 
         {kind === 'EXPENSE' && (
           <>
-            <Field label="For">
+            <Field group label="For">
               <Choice label="Expense type" value={f.expense_type} onChange={v => set({ expense_type: v })} options={[['REPAIR', 'Repair'], ['SPARES', 'Spare parts'], ['POWER', 'Electricity'], ['OTHER', 'Other']]} />
             </Field>
             <MoneyFields f={f} set={set} />
@@ -466,7 +484,7 @@ const EntrySheet: React.FC<{ row: LoomRow; kind: EntryKind; rawMaterials: RawMat
                   {['0', '5', '12', '18', '28'].map(g => <option key={g} value={g}>{g}%</option>)}
                 </select>
               </Field>
-              <Field label="Amount is"><Choice label="GST inclusive" value={f.gst_inclusive ? 'INC' : 'EXC'} onChange={v => set({ gst_inclusive: v === 'INC' })} options={[['INC', 'With GST'], ['EXC', '+ GST']]} /></Field>
+              <Field group label="Amount is"><Choice label="GST inclusive" value={f.gst_inclusive ? 'INC' : 'EXC'} onChange={v => set({ gst_inclusive: v === 'INC' })} options={[['INC', 'With GST'], ['EXC', '+ GST']]} /></Field>
             </div>
           </>
         )}
@@ -517,7 +535,7 @@ const StatusSheet: React.FC<{ loom: Loom; to: LoomStatus; onClose: () => void; o
   };
   return (
     <Sheet title={`Loom ${loom.loom_no}: ${STATUS_META[loom.status].label} → ${STATUS_META[to].label}`} onClose={onClose}>
-      <form onSubmit={save} className="space-y-4">
+      <form onSubmit={save} className="p-4 sm:p-6 space-y-4">
         <Field label="From date"><input type="date" max={todayIST()} className={INPUT} value={date} onChange={e => setDate(e.target.value)} /></Field>
         <Field label={to === 'REPAIR' ? 'What is wrong? (needed)' : 'Reason (optional)'}>
           <input required={to === 'REPAIR'} className={INPUT} value={reason} onChange={e => setReason(e.target.value)}
@@ -567,7 +585,7 @@ const AttendanceSheet: React.FC<{ looms: LoomRow[]; onClose: () => void; onSaved
   };
   return (
     <Sheet title="Attendance" onClose={onClose}>
-      <div className="space-y-4">
+      <div className="p-4 sm:p-6 space-y-4">
         <Field label="Date"><input type="date" max={todayIST()} className={INPUT} value={date} onChange={e => setDate(e.target.value)} /></Field>
         {candidates.length === 0 ? (
           <p className="text-sm text-slate-500">No loom has a worker yet. Edit a loom and add the worker name.</p>
@@ -676,10 +694,10 @@ const LoomDetailSheet: React.FC<{
 
   return (
     <Sheet title={`Loom ${loom.loom_no}`} onClose={onClose} wide>
-      <div className="space-y-5">
+      <div className="p-4 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-100 border border-slate-200">{loom.loom_type === 'POWERLOOM' ? 'Powerloom' : 'Handloom'}</span>
-          <span className={`px-3 py-1 rounded-full text-xs font-bold border ${STATUS_META[loom.status].cls}`}>{STATUS_META[loom.status].label}{loom.status_since ? ` since ${loom.status_since}` : ''}</span>
+          <span className={`px-3 py-1 rounded-full text-xs font-bold border ${STATUS_META[loom.status].cls}`}>{STATUS_META[loom.status].label}{loom.status_since ? ` since ${dmy(loom.status_since)}` : ''}</span>
           {lease
             ? <span className="px-3 py-1 rounded-full text-xs font-bold bg-sky-50 text-sky-800 border border-sky-200">Rented to {lease.lessee_name}</span>
             : <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-50 border border-slate-200">We run it</span>}
@@ -701,8 +719,8 @@ const LoomDetailSheet: React.FC<{
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {actions.filter(a => a[3]).map(([k, t, I]) => (
             <button key={k} type="button" onClick={() => onEntry(k)}
-              className="h-14 px-3 rounded-2xl bg-brand-900 hover:bg-brand-950 text-white text-sm font-bold flex items-center justify-center gap-2">
-              <I className="w-5 h-5 text-amber-300" /> {t}
+              className="h-14 px-3 rounded-2xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-900 text-sm font-bold flex items-center justify-center gap-2">
+              <I className="w-5 h-5 text-indigo-700" /> {t}
             </button>
           ))}
         </div>
@@ -718,7 +736,7 @@ const LoomDetailSheet: React.FC<{
           </div>
           <p className={`text-sm font-bold ${y.balance_grams < 0 ? 'text-rose-700' : 'text-slate-800'}`}>
             Yarn still on loom: {formatGramsAsKg(y.balance_grams)}
-            {y.expected_more_sarees != null && y.balance_grams > 0 && ` · enough for about ${y.expected_more_sarees} more sarees`}
+            {y.expected_more_sarees != null && y.expected_more_sarees > 0 && ` · enough for about ${y.expected_more_sarees} more sarees`}
             {y.avg_saree_grams > 0 && ` · average saree ${formatGramsAsKg(y.avg_saree_grams)}`}
           </p>
           {y.over_wastage && <Warn>Waste is {(y.wastage_bp / 100).toFixed(1)}% — more than the {loom.allowed_wastage_bp / 100}% allowed.</Warn>}
@@ -775,7 +793,7 @@ const LoomDetailSheet: React.FC<{
           <ErrorBox error={error} />
           {voidTarget && (
             <div className="p-3 rounded-2xl border border-rose-200 bg-rose-50 space-y-2">
-              <p className="text-sm font-bold text-rose-800">Void “{KIND_LABEL[voidTarget.kind]}” of {voidTarget.date}? Linked yarn / stock rows are voided too.</p>
+              <p className="text-sm font-bold text-rose-800">Void “{KIND_LABEL[voidTarget.kind]}” of {dmy(voidTarget.date)}? Linked yarn / stock rows are voided too.</p>
               <input value={voidReason} onChange={e => setVoidReason(e.target.value)} placeholder="Reason (needed)" className={INPUT} />
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setVoidTarget(null)} className="h-11 px-4 rounded-xl border border-slate-300 font-bold text-sm">Cancel</button>
@@ -789,7 +807,7 @@ const LoomDetailSheet: React.FC<{
                 <li key={l.id} className={`p-3 flex items-start justify-between gap-2 ${l.status === 'VOID' ? 'opacity-50' : ''}`}>
                   <div className="min-w-0 text-sm">
                     <span className={`font-bold text-slate-900 ${l.status === 'VOID' ? 'line-through' : ''}`}>{KIND_LABEL[l.kind]}</span>
-                    <span className="text-slate-500"> · {l.date}</span>
+                    <span className="text-slate-500"> · {dmy(l.date)}</span>
                     <span className="block text-slate-700 break-words">{logLine(l)}</span>
                     {l.notes && <span className="block text-xs text-slate-500">{l.notes}</span>}
                     {l.status === 'VOID' && l.void_reason && <span className="block text-xs text-rose-600">Void: {l.void_reason}</span>}
@@ -953,7 +971,7 @@ export const LoomsView: React.FC<Props> = ({ looms, weavers, rawMaterials, range
 function Card({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'bad' }) {
   return (
     <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-      <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">{label}</span>
+      <span className="text-xs font-semibold text-slate-500 block">{label}</span>
       <span className={`block mt-1.5 text-xl sm:text-2xl font-extrabold ${tone === 'bad' ? 'text-rose-600' : 'text-slate-900'}`}>{value}</span>
       {sub && <span className="block text-xs text-slate-500 mt-0.5">{sub}</span>}
     </div>

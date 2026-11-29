@@ -121,20 +121,17 @@ export const ItemLedgerSheet: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/60">
       <div className="relative w-full max-w-5xl max-h-[90vh] bg-white rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-slate-200">
-        <div className="px-6 py-5 bg-gradient-to-r from-slate-900 to-slate-800 text-white flex items-center justify-between gap-4">
+        <div className="px-6 py-5 bg-white text-slate-900 border-b border-slate-200 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-amber-400">
-              <Package className="w-5 h-5" />
-            </div>
             <div>
-              <h2 className="text-xl font-bold text-white">{itemName}</h2>
-              <p className="text-xs text-slate-300">Item Stock Ledger & Movement History</p>
+              <h2 className="text-xl font-bold text-slate-900">{itemName}</h2>
+              <p className="text-xs text-slate-500">Stock movements</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
               <input
                 type="checkbox"
                 checked={includeVoided}
@@ -145,7 +142,8 @@ export const ItemLedgerSheet: React.FC<Props> = ({
             </label>
             <button
               onClick={onClose}
-              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+              aria-label="Close"
+              className="w-11 h-11 rounded-full hover:bg-slate-100 text-slate-700 flex items-center justify-center transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -154,15 +152,15 @@ export const ItemLedgerSheet: React.FC<Props> = ({
 
         <div className="grid grid-cols-3 gap-3 p-4 bg-slate-50 border-b border-slate-200 text-center">
           <div className="bg-white p-3 rounded-2xl border border-slate-200">
-            <span className="text-xs font-medium text-slate-500 uppercase tracking-wider block">Total Received (+)</span>
+            <span className="text-xs font-medium text-slate-500 block">Total Received (+)</span>
             <span className="text-lg font-bold text-emerald-600 tabular-nums">+{totalIn}</span>
           </div>
           <div className="bg-white p-3 rounded-2xl border border-slate-200">
-            <span className="text-xs font-medium text-slate-500 uppercase tracking-wider block">Total Dispatched (-)</span>
+            <span className="text-xs font-medium text-slate-500 block">Total Dispatched (-)</span>
             <span className="text-lg font-bold text-amber-600 tabular-nums">-{totalOut}</span>
           </div>
           <div className="bg-white p-3 rounded-2xl border border-slate-200">
-            <span className="text-xs font-medium text-slate-500 uppercase tracking-wider block">Closing Stock</span>
+            <span className="text-xs font-medium text-slate-500 block">Closing stock</span>
             <span className={`text-xl font-extrabold tabular-nums ${currentBalance < 0 ? 'text-rose-600' : 'text-slate-900'}`}>
               {currentBalance}
             </span>
@@ -247,7 +245,7 @@ export const ItemLedgerSheet: React.FC<Props> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase">
+                  <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
                     <th className="py-2.5 px-3">Date</th>
                     <th className="py-2.5 px-3">Type</th>
                     <th className="py-2.5 px-3">Reference</th>

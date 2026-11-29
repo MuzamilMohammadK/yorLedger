@@ -72,7 +72,7 @@ export const HsnBalanceTable: React.FC<Props> = ({ rows, onRefresh }) => {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase font-bold text-slate-500">
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
                 <th className="px-3 py-2.5 whitespace-nowrap">HSN</th>
                 <th className="px-3 py-2.5">Description</th>
                 <th className="px-3 py-2.5 text-right whitespace-nowrap">Opening</th>

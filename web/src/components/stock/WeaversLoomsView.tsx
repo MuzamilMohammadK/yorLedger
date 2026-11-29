@@ -342,17 +342,17 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
   return (
     <div className="space-y-6">
       {/* Own Loom Register Card */}
-      <div className="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-3xl p-5 sm:p-6 shadow-md border border-slate-700">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
+      <div className="bg-white text-slate-900 rounded-3xl p-5 sm:p-6 border border-slate-200">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
-            <span className="text-amber-400 text-xs font-bold uppercase tracking-wider block">Own Loom Register</span>
-            <h3 className="text-xl font-bold text-white mt-1">In-House Manufacturing Capacity</h3>
+            <span className="text-indigo-800 text-xs font-bold block">Own loom register</span>
+            <h3 className="text-xl font-bold text-slate-900 mt-1">Your own looms</h3>
           </div>
           {individualLooms > 0 ? (
             <button
               type="button"
               onClick={onOpenLooms}
-              className="h-10 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-2 transition-colors self-start sm:self-auto"
+              className="h-10 px-4 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-900 text-xs font-bold flex items-center gap-2 transition-colors self-start sm:self-auto"
             >
               <Edit3 className="w-4 h-4" />
               <span>Manage {individualLooms} looms</span>
@@ -371,59 +371,59 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
               });
               setActiveModal('EDIT_LOOMS');
             }}
-            className="h-10 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-2 transition-colors self-start sm:self-auto"
+            className="h-10 px-4 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-900 text-xs font-bold flex items-center gap-2 transition-colors self-start sm:self-auto"
           >
             <Edit3 className="w-4 h-4" />
-            <span>Update Looms Register</span>
+            <span>Update looms register</span>
           </button>
           )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
           {/* Handlooms */}
-          <div className="bg-white/5 rounded-2xl p-4 border border-white/10">
+          <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-bold text-amber-300">Own Handlooms</span>
-              <span className="text-xs bg-amber-400/20 text-amber-300 px-2.5 py-0.5 rounded-full font-bold">
+              <span className="text-sm font-bold text-white">Own handlooms</span>
+              <span className="text-xs bg-amber-50 text-white px-2.5 py-0.5 rounded-full font-bold">
                 {totalOwnHandlooms} Total
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center text-xs">
-              <div className="bg-white/5 p-2 rounded-xl">
-                <span className="text-slate-400 block mb-1">Running</span>
-                <span className="text-base font-bold text-emerald-400">{ownLooms?.handloom_running ?? 0}</span>
+              <div className="bg-slate-50 p-2 rounded-xl">
+                <span className="text-slate-500 block mb-1">Running</span>
+                <span className="text-base font-bold text-emerald-700">{ownLooms?.handloom_running ?? 0}</span>
               </div>
-              <div className="bg-white/5 p-2 rounded-xl">
-                <span className="text-slate-400 block mb-1">Idle</span>
-                <span className="text-base font-bold text-amber-400">{ownLooms?.handloom_idle ?? 0}</span>
+              <div className="bg-slate-50 p-2 rounded-xl">
+                <span className="text-slate-500 block mb-1">Idle</span>
+                <span className="text-base font-bold text-white">{ownLooms?.handloom_idle ?? 0}</span>
               </div>
-              <div className="bg-white/5 p-2 rounded-xl">
-                <span className="text-slate-400 block mb-1">Repair</span>
-                <span className="text-base font-bold text-rose-400">{ownLooms?.handloom_repair ?? 0}</span>
+              <div className="bg-slate-50 p-2 rounded-xl">
+                <span className="text-slate-500 block mb-1">Repair</span>
+                <span className="text-base font-bold text-rose-700">{ownLooms?.handloom_repair ?? 0}</span>
               </div>
             </div>
           </div>
 
           {/* Powerlooms */}
-          <div className="bg-white/5 rounded-2xl p-4 border border-white/10">
+          <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-bold text-sky-300">Own Powerlooms</span>
-              <span className="text-xs bg-sky-400/20 text-sky-300 px-2.5 py-0.5 rounded-full font-bold">
+              <span className="text-sm font-bold text-indigo-800">Own powerlooms</span>
+              <span className="text-xs bg-indigo-50 text-indigo-800 px-2.5 py-0.5 rounded-full font-bold">
                 {totalOwnPowerlooms} Total
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center text-xs">
-              <div className="bg-white/5 p-2 rounded-xl">
-                <span className="text-slate-400 block mb-1">Running</span>
-                <span className="text-base font-bold text-emerald-400">{ownLooms?.powerloom_running ?? 0}</span>
+              <div className="bg-slate-50 p-2 rounded-xl">
+                <span className="text-slate-500 block mb-1">Running</span>
+                <span className="text-base font-bold text-emerald-700">{ownLooms?.powerloom_running ?? 0}</span>
               </div>
-              <div className="bg-white/5 p-2 rounded-xl">
-                <span className="text-slate-400 block mb-1">Idle</span>
-                <span className="text-base font-bold text-amber-400">{ownLooms?.powerloom_idle ?? 0}</span>
+              <div className="bg-slate-50 p-2 rounded-xl">
+                <span className="text-slate-500 block mb-1">Idle</span>
+                <span className="text-base font-bold text-white">{ownLooms?.powerloom_idle ?? 0}</span>
               </div>
-              <div className="bg-white/5 p-2 rounded-xl">
-                <span className="text-slate-400 block mb-1">Repair</span>
-                <span className="text-base font-bold text-rose-400">{ownLooms?.powerloom_repair ?? 0}</span>
+              <div className="bg-slate-50 p-2 rounded-xl">
+                <span className="text-slate-500 block mb-1">Repair</span>
+                <span className="text-base font-bold text-rose-700">{ownLooms?.powerloom_repair ?? 0}</span>
               </div>
             </div>
           </div>
@@ -433,7 +433,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Associated Weavers</span>
+          <span className="text-xs font-semibold text-slate-500 block">Weavers</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-extrabold text-slate-900">{totalWeavers}</span>
             <span className="text-xs font-medium text-slate-500">{totalLoomsOperated} looms total</span>
@@ -441,7 +441,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Pending Yarn with Weavers</span>
+          <span className="text-xs font-semibold text-slate-500 block">Pending yarn with weavers</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-extrabold text-amber-600">{totalPendingYarnKg.toFixed(2)}</span>
             <span className="text-xs font-medium text-slate-500">kg unreturned</span>
@@ -449,7 +449,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Weaver Wages Due</span>
+          <span className="text-xs font-semibold text-slate-500 block">Weaver wages due</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-xl sm:text-2xl font-extrabold text-rose-600">{formatPaiseToINR(totalWagesDuePaise)}</span>
             <span className="text-xs font-medium text-slate-500">unpaid balance</span>
@@ -457,7 +457,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
         </div>
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">Finished Sarees Received</span>
+          <span className="text-xs font-semibold text-slate-500 block">Finished sarees received</span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl sm:text-3xl font-extrabold text-emerald-600">
               {weavers.reduce((sum, w) => sum + w.sarees_received, 0)}
@@ -469,7 +469,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
       {/* Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-        <h4 className="text-base font-bold text-slate-900">Weaver Accounts & Register</h4>
+        <h4 className="text-base font-bold text-slate-900">Weavers</h4>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -477,7 +477,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
             className="h-10 px-3.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <Scale className="w-4 h-4 text-amber-600" />
-            <span>Issue Yarn</span>
+            <span>Issue yarn</span>
           </button>
 
           <button
@@ -486,7 +486,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
             className="h-10 px-3.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>Receive Sarees</span>
+            <span>Receive sarees</span>
           </button>
 
           <button
@@ -495,7 +495,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
             className="h-10 px-3.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <DollarSign className="w-4 h-4 text-rose-600" />
-            <span>Pay Wages</span>
+            <span>Pay wages</span>
           </button>
 
           <button
@@ -509,7 +509,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
             className="h-10 px-4 rounded-xl bg-brand-900 hover:bg-brand-950 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <Plus className="w-4 h-4" />
-            <span>Add Weaver</span>
+            <span>Add weaver</span>
           </button>
         </div>
       </div>
@@ -519,13 +519,13 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase tracking-wider">
-                <th className="py-3.5 px-4">Weaver Name</th>
-                <th className="py-3.5 px-3">Loom Info</th>
+              <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-bold text-slate-600 ">
+                <th className="py-3.5 px-4">Weaver name</th>
+                <th className="py-3.5 px-3">Loom info</th>
                 <th className="py-3.5 px-3 text-right">Yarn Issued (kg)</th>
-                <th className="py-3.5 px-3 text-right">Sarees Produced</th>
-                <th className="py-3.5 px-3 text-right">Pending Yarn</th>
-                <th className="py-3.5 px-3 text-right">Wages Due</th>
+                <th className="py-3.5 px-3 text-right">Sarees produced</th>
+                <th className="py-3.5 px-3 text-right">Pending yarn</th>
+                <th className="py-3.5 px-3 text-right">Wages due</th>
                 <th className="py-3.5 px-4 text-center">Account</th>
               </tr>
             </thead>
@@ -590,7 +590,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
       {/* Add Weaver Modal */}
       {activeModal === 'ADD_WEAVER' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 max-h-[90dvh] overflow-y-auto">
             <h3 className="text-xl font-bold text-slate-900 mb-1">{editingWeaverId ? 'Edit Weaver' : 'Add Weaver Master'}</h3>
             <p className="text-xs text-slate-500 mb-4">Register an artisan weaver who runs handlooms or powerlooms.</p>
@@ -603,7 +603,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
             <form onSubmit={handleSaveWeaver} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Weaver Name</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Weaver name</label>
                 <input
                   type="text"
                   required
@@ -615,7 +615,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Phone Number</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Phone number</label>
                 <input
                   type="tel"
                   required
@@ -628,7 +628,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Loom Type</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Loom type</label>
                   <select
                     value={weaverForm.type}
                     onChange={e => setWeaverForm({ ...weaverForm, type: e.target.value as LoomType })}
@@ -639,7 +639,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Looms Count</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Looms count</label>
                   <input
                     type="number"
                     min="1"
@@ -652,7 +652,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Address / Village</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Address / Village</label>
                 <input
                   type="text"
                   placeholder="Optional address"
@@ -663,7 +663,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Notes</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Notes</label>
                 <textarea
                   rows={2}
                   placeholder="Specialization (e.g. zari borders, pure silk jacquard)"
@@ -696,14 +696,14 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
       {/* Edit Own Looms Modal */}
       {activeModal === 'EDIT_LOOMS' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-lg bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 max-h-[90dvh] overflow-y-auto">
-            <h3 className="text-xl font-bold text-slate-900 mb-1">Update Own Loom Register</h3>
+            <h3 className="text-xl font-bold text-slate-900 mb-1">Update own loom register</h3>
             <p className="text-xs text-slate-500 mb-4">Maintain counts of owned handlooms and powerlooms by status.</p>
 
             <form onSubmit={handleSaveLooms} className="space-y-4">
               <div className="border border-amber-200 bg-amber-50/50 p-4 rounded-2xl space-y-3">
-                <span className="text-xs font-bold text-amber-900 uppercase block">Own Handlooms</span>
+                <span className="text-xs font-bold text-amber-900 block">Own handlooms</span>
                 <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs text-slate-600 mb-1">Running</label>
@@ -726,7 +726,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-600 mb-1">Under Repair</label>
+                    <label className="block text-xs text-slate-600 mb-1">Under repair</label>
                     <input
                       type="number"
                       min="0"
@@ -739,7 +739,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
               </div>
 
               <div className="border border-sky-200 bg-sky-50/50 p-4 rounded-2xl space-y-3">
-                <span className="text-xs font-bold text-sky-900 uppercase block">Own Powerlooms</span>
+                <span className="text-xs font-bold text-sky-900 block">Own powerlooms</span>
                 <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs text-slate-600 mb-1">Running</label>
@@ -762,7 +762,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-600 mb-1">Under Repair</label>
+                    <label className="block text-xs text-slate-600 mb-1">Under repair</label>
                     <input
                       type="number"
                       min="0"
@@ -797,9 +797,9 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
       {/* Issue Material Modal */}
       {activeModal === 'ISSUE_MATERIAL' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-lg bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 max-h-[90dvh] overflow-y-auto">
-            <h3 className="text-xl font-bold text-slate-900 mb-1">Issue Raw Material to Weaver</h3>
+            <h3 className="text-xl font-bold text-slate-900 mb-1">Issue raw material to weaver</h3>
             <p className="text-xs text-slate-500 mb-4">Record yarn or zari issued for production.</p>
 
             {error && (
@@ -821,7 +821,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Weaver</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Weaver</label>
                   <select
                     required
                     value={issueForm.weaver_id}
@@ -838,7 +838,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Issue Date</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Issue date</label>
                   <input
                     type="date"
                     required
@@ -850,7 +850,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Raw Material</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Raw material</label>
                 <select
                   required
                   value={issueForm.material_id}
@@ -868,7 +868,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Quantity Issued (kg)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Quantity Issued (kg)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -881,7 +881,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Rate (₹/kg)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Rate (₹/kg)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -894,7 +894,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Notes</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Notes</label>
                 <textarea
                   rows={2}
                   placeholder="Design pattern or warp/weft specifics"
@@ -927,9 +927,9 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
       {/* Receive Finished Sarees Modal */}
       {activeModal === 'RECEIVE_SAREES' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-lg bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 max-h-[90dvh] overflow-y-auto">
-            <h3 className="text-xl font-bold text-slate-900 mb-1">Receive Sarees from Weaver</h3>
+            <h3 className="text-xl font-bold text-slate-900 mb-1">Receive sarees from weaver</h3>
             <p className="text-xs text-slate-500 mb-4">Received sarees are automatically added to finished goods stock.</p>
 
             {error && (
@@ -941,7 +941,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
             <form onSubmit={handleReceiveSarees} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Weaver</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Weaver</label>
                   <select
                     required
                     value={receiveForm.weaver_id}
@@ -958,7 +958,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Receipt Date</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Receipt date</label>
                   <input
                     type="date"
                     required
@@ -970,7 +970,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Finished Saree Item Name</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Saree name</label>
                 <input
                   type="text"
                   required
@@ -983,7 +983,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Sarees Count</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Sarees count</label>
                   <input
                     type="number"
                     min="1"
@@ -996,7 +996,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Wastage (kg)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Wastage (kg)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1009,7 +1009,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Wage Amount (₹)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Wage Amount (₹)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1024,17 +1024,17 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Sarees weight (kg)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Sarees weight (kg)</label>
                   <input type="number" step="0.001" min="0" placeholder="e.g. 4.9" value={receiveForm.output_kg}
                     onChange={e => setReceiveForm({ ...receiveForm, output_kg: e.target.value })} className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm focus:border-brand-700 focus:outline-none" />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Leftover yarn back (kg)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Leftover yarn back (kg)</label>
                   <input type="number" step="0.001" min="0" placeholder="0" value={receiveForm.leftover_kg}
                     onChange={e => setReceiveForm({ ...receiveForm, leftover_kg: e.target.value })} className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm focus:border-brand-700 focus:outline-none" />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Leftover yarn type</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Leftover yarn type</label>
                   <select value={receiveForm.leftover_material_id} disabled={!(parseFloat(receiveForm.leftover_kg) > 0)}
                     onChange={e => setReceiveForm({ ...receiveForm, leftover_material_id: e.target.value })} className="w-full h-11 px-3 rounded-xl border border-slate-300 text-sm focus:border-brand-700 focus:outline-none disabled:bg-slate-100">
                     <option value="">Select…</option>
@@ -1061,7 +1061,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
               })()}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Notes</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Notes</label>
                 <textarea
                   rows={2}
                   placeholder="Batch or inspection quality notes"
@@ -1094,9 +1094,9 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
       {/* Pay Wages Modal */}
       {activeModal === 'PAY_WAGES' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 max-h-[90dvh] overflow-y-auto">
-            <h3 className="text-xl font-bold text-slate-900 mb-1">Pay Weaver Wages</h3>
+            <h3 className="text-xl font-bold text-slate-900 mb-1">Pay weaver wages</h3>
             <p className="text-xs text-slate-500 mb-4">Record payments made towards weaving wages.</p>
 
             {error && (
@@ -1113,7 +1113,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
                 ))}
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Weaver</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Weaver</label>
                 <select
                   required
                   value={wagePayForm.weaver_id}
@@ -1131,7 +1131,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Amount (₹)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Amount (₹)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1144,7 +1144,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Payment Mode</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Payment mode</label>
                   <select
                     value={wagePayForm.payment_mode}
                     onChange={e => setWagePayForm({ ...wagePayForm, payment_mode: e.target.value as any })}
@@ -1152,14 +1152,14 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
                   >
                     <option value="CASH">Cash</option>
                     <option value="UPI">UPI</option>
-                    <option value="NEFT">Bank Transfer</option>
+                    <option value="NEFT">Bank transfer</option>
                     <option value="CHEQUE">Cheque</option>
                   </select>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Payment Date</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Payment date</label>
                 <input
                   type="date"
                   required
@@ -1170,7 +1170,7 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Notes</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Notes</label>
                 <textarea
                   rows={2}
                   placeholder="Receipt number or notes"
@@ -1203,12 +1203,12 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
       {/* Weaver Account View Modal */}
       {activeModal === 'VIEW_ACCOUNT' && selectedWeaver && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60">
           <div className="w-full max-w-lg bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-xl font-bold text-slate-900">{selectedWeaver.weaver.name}</h3>
-                <p className="text-xs text-slate-500">Weaver Account & Production Summary</p>
+                <p className="text-xs text-slate-500">Yarn, sarees and wages</p>
               </div>
               <button
                 type="button"
@@ -1221,19 +1221,19 @@ export const WeaversLoomsView: React.FC<Props> = ({ weavers, ownLooms, rawMateri
 
             <div className="grid grid-cols-2 gap-3 my-4">
               <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200">
-                <span className="text-xs text-slate-500 block">Total Material Issued</span>
+                <span className="text-xs text-slate-500 block">Total material issued</span>
                 <span className="text-lg font-bold text-slate-900">{selectedWeaver.material_issued_kg.toFixed(2)} kg</span>
               </div>
               <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200">
-                <span className="text-xs text-slate-500 block">Finished Sarees Received</span>
+                <span className="text-xs text-slate-500 block">Finished sarees received</span>
                 <span className="text-lg font-bold text-emerald-600">{selectedWeaver.sarees_received}</span>
               </div>
               <div className="bg-amber-50 p-3 rounded-2xl border border-amber-200">
-                <span className="text-xs text-amber-800 block font-semibold">Pending Yarn with Weaver</span>
+                <span className="text-xs text-amber-800 block font-semibold">Pending yarn with weaver</span>
                 <span className="text-lg font-black text-amber-900">{selectedWeaver.pending_material_kg.toFixed(2)} kg</span>
               </div>
               <div className="bg-rose-50 p-3 rounded-2xl border border-rose-200">
-                <span className="text-xs text-rose-800 block font-semibold">Wages Due</span>
+                <span className="text-xs text-rose-800 block font-semibold">Wages due</span>
                 <span className="text-lg font-black text-rose-700">{dueLabel(selectedWeaver.wages_due_paise)}</span>
               </div>
             </div>

@@ -12,14 +12,18 @@ import {
   LogOut,
   Menu,
   X,
-  ShieldCheck
+  ShieldCheck,
+  ShieldAlert,
+  UserCog
 } from 'lucide-react';
-import { AdminRole } from '@yorbalance/shared';
+import { AdminRole, ADMIN_ROLE_LABEL } from '@yorbalance/shared';
 import { adminApi, AdminAlertNotification } from '../../lib/adminApi';
 
 export type AdminNavKey =
   | 'overview'
   | 'shops'
+  | 'risk'
+  | 'team'
   | 'users'
   | 'health'
   | 'usage'
@@ -30,19 +34,17 @@ export type AdminNavKey =
 const NAV_ITEMS: Array<{ key: AdminNavKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
   { key: 'shops', label: 'Shops', icon: Store },
+  { key: 'risk', label: 'Risk & fraud', icon: ShieldAlert },
   { key: 'users', label: 'Users', icon: Users },
   { key: 'health', label: 'System health', icon: Activity },
   { key: 'usage', label: 'Data & usage', icon: Database },
   { key: 'audit', label: 'Audit log', icon: FileSearch },
   { key: 'announcements', label: 'Announcements', icon: Megaphone },
+  { key: 'team', label: 'Admin team', icon: UserCog },
   { key: 'settings', label: 'Settings', icon: Settings }
 ];
 
-const ROLE_LABEL: Record<AdminRole, string> = {
-  super_admin: 'Super Admin',
-  support: 'Support',
-  viewer: 'Viewer'
-};
+const ROLE_LABEL: Record<AdminRole, string> = ADMIN_ROLE_LABEL;
 
 interface Props {
   activeTab: AdminNavKey;
@@ -116,13 +118,13 @@ export const AdminLayout: React.FC<Props> = ({
           </div>
           <div className="min-w-0">
             <span className="text-base font-bold text-slate-900 block leading-tight">YorLedger</span>
-            <span className="text-[11px] font-semibold text-indigo-700 uppercase tracking-wider">Admin Portal</span>
+            <span className="text-[11px] font-semibold text-indigo-700 ">Admin portal</span>
           </div>
         </div>
         <div className="flex-1 overflow-y-auto">{navButtons}</div>
         <div className="p-3 border-t border-slate-200 text-xs text-slate-500">
           <p className="font-semibold text-slate-700 truncate">{userEmail}</p>
-          <p className="mt-0.5 text-[11px] font-bold uppercase text-indigo-700">
+          <p className="mt-0.5 text-[11px] font-bold text-indigo-700">
             {adminRole ? ROLE_LABEL[adminRole] : 'Admin'}
           </p>
         </div>
@@ -136,7 +138,7 @@ export const AdminLayout: React.FC<Props> = ({
             <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-indigo-700" />
-                <span className="font-bold text-slate-900">YorLedger Admin</span>
+                <span className="font-bold text-slate-900">YorLedger admin</span>
               </div>
               <button
                 type="button"
@@ -196,7 +198,7 @@ export const AdminLayout: React.FC<Props> = ({
               {bellOpen && (
                 <div className="absolute right-0 mt-2 w-80 max-w-[90vw] bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden">
                   <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase text-slate-600">Alerts &amp; Sign-ups</span>
+                    <span className="text-xs font-bold text-slate-600">Alerts &amp; Sign-ups</span>
                     <button
                       type="button"
                       onClick={() => setBellOpen(false)}

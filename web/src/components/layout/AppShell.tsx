@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Home, Users, Plus, Wallet, Menu, ScrollText, BarChart3, Settings, LogOut, Bell, Languages, BookOpen, Boxes, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Home, Users, Plus, Wallet, Menu, ScrollText, BarChart3, Settings, LogOut, Bell, Languages, BookOpen, Boxes, PanelLeftClose, PanelLeftOpen, Inbox } from 'lucide-react';
 import { BillKind, Party, AdminAnnouncementConfig, formatPaiseToINR } from '@yorbalance/shared';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
@@ -41,6 +41,7 @@ const NAV = [
   { to: '/ledger', key: 'nav_ledger', icon: BookOpen },
   { to: '/history', key: 'nav_history', icon: ScrollText },
   { to: '/dues', key: 'nav_dues', icon: Wallet },
+  { to: '/received-bills', key: 'nav_received', icon: Inbox },
   { to: '/stock', key: 'nav_stock', icon: Boxes },
   { to: '/reports', key: 'nav_reports', icon: BarChart3 },
   { to: '/settings', key: 'nav_settings', icon: Settings }

@@ -30,7 +30,7 @@ const KpiCard: React.FC<{ label: string; value: string | number; trend: string; 
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-4">
-      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{label}</p>
+      <p className="text-xs font-bold text-slate-500">{label}</p>
       <p className={`mt-1 text-2xl font-extrabold tabular-nums ${valCls}`}>{value}</p>
       <p className="mt-1 text-xs text-slate-500">{trend}</p>
     </div>
@@ -138,11 +138,11 @@ export const AdminOverviewView: React.FC<{ onGoPending: () => void }> = ({ onGoP
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data.signups_series}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2ddd2" />
                 <XAxis dataKey="date" tickFormatter={d => String(d).slice(5)} fontSize={11} />
                 <YAxis allowDecimals={false} fontSize={11} />
                 <Tooltip />
-                <Line type="linear" dataKey="count" name="Sign-ups" stroke="#4338ca" strokeWidth={2} dot={{ r: 3 }} />
+                <Line type="linear" dataKey="count" name="Sign-ups" stroke="#284567" strokeWidth={2} dot={{ r: 3 }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -158,11 +158,11 @@ export const AdminOverviewView: React.FC<{ onGoPending: () => void }> = ({ onGoP
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.bills_series}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2ddd2" />
                 <XAxis dataKey="date" tickFormatter={d => String(d).slice(5)} fontSize={11} />
                 <YAxis allowDecimals={false} fontSize={11} />
                 <Tooltip />
-                <Bar dataKey="count" name="Bills" fill="#4338ca" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="count" name="Bills" fill="#284567" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -179,11 +179,11 @@ export const AdminOverviewView: React.FC<{ onGoPending: () => void }> = ({ onGoP
         <div className="h-48">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={funnelData} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2ddd2" />
               <XAxis type="number" allowDecimals={false} fontSize={11} />
               <YAxis type="category" dataKey="stage" width={90} fontSize={12} />
               <Tooltip />
-              <Bar dataKey="count" name="Shops" fill="#059669" radius={[0, 6, 6, 0]} />
+              <Bar dataKey="count" name="Shops" fill="#2d6b44" radius={[0, 6, 6, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>

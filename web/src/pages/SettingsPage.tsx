@@ -294,7 +294,7 @@ export const SettingsPage: React.FC = () => {
 
               {/* Live Invoice Watermark Preview */}
               <div className="space-y-1.5">
-                <p className="text-xs font-bold uppercase text-slate-500">Live invoice preview</p>
+                <p className="text-xs font-bold text-slate-500">Live invoice preview</p>
                 <div className="relative h-64 rounded-2xl border border-slate-300 bg-white p-4 overflow-hidden select-none">
                   {inv.watermark_enabled && (inv.watermark_data_url || inv.watermark_url) && (
                     <img
@@ -339,7 +339,7 @@ export const SettingsPage: React.FC = () => {
 
               <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/60 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-sm font-bold text-slate-900">Invoice Designer</p>
+                  <p className="text-sm font-bold text-slate-900">Invoice designer</p>
                   <p className="text-xs text-slate-600">Customize watermark, authorised signature, QR code, and live A4 PDF layout.</p>
                 </div>
                 <a
@@ -495,7 +495,7 @@ export const SettingsPage: React.FC = () => {
 
               {versionInfo && versionInfo.changelog.length > 0 && (
                 <div className="pt-2 border-t border-slate-200 space-y-3">
-                  <h3 className="text-sm font-bold uppercase text-slate-500">What&apos;s new</h3>
+                  <h3 className="text-sm font-bold text-slate-500">What&apos;s new</h3>
                   {versionInfo.changelog.map(entry => (
                     <div key={entry.version} className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
                       <p className="text-sm font-bold text-slate-900">

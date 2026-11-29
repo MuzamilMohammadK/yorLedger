@@ -1,5 +1,5 @@
 export type ShopStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
-export type AdminRole = 'super_admin' | 'support' | 'viewer';
+export type AdminRole = 'super_admin' | 'trustee' | 'support' | 'viewer';
 export type UserRole = 'OWNER' | 'ADMIN';
 
 export interface Shop {
@@ -702,6 +702,8 @@ export interface CreateBillPayload {
   remind_lead_days?: 0 | 1 | 3 | 7 | null;
   notes?: string | null;
   source?: 'MANUAL' | 'SCAN';
+  /** Set when the purchase was imported from a supplier's bill on the GST network. */
+  network_source_id?: string | null;
 }
 
 export type PaymentPayload =

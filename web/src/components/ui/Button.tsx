@@ -24,11 +24,11 @@ export const Button: React.FC<ButtonProps> = ({
   };
 
   const variants = {
-    primary: 'bg-brand-900 hover:bg-brand-950 text-white shadow-md shadow-brand-950/20 focus:ring-brand-700',
+    primary: 'bg-brand-900 hover:bg-brand-950 text-white focus:ring-brand-700',
     secondary: 'bg-slate-100 hover:bg-slate-200 text-slate-800 focus:ring-slate-400',
     outline: 'border border-slate-300 hover:border-slate-400 hover:bg-slate-50 text-slate-700 focus:ring-slate-400',
     danger: 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm focus:ring-rose-500',
-    gold: 'bg-amber-600 hover:bg-amber-700 text-white shadow-md shadow-amber-900/10 focus:ring-amber-500'
+    gold: 'bg-amber-600 hover:bg-amber-700 text-white focus:ring-amber-500'
   };
 
   return (

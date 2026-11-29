@@ -124,10 +124,10 @@ export const AdminSettingsView: React.FC<{ adminRole: AdminRole | null }> = ({ a
             onChange={e => setRoleTarget(e.target.value as any)}
             className="h-10 px-3 rounded-xl border border-slate-300 bg-white text-sm"
           >
-            <option value="super_admin">Super Admin</option>
+            <option value="super_admin">Super admin</option>
             <option value="support">Support</option>
             <option value="viewer">Viewer (read-only)</option>
-            <option value="NONE">Revoke Admin</option>
+            <option value="NONE">Revoke admin</option>
           </select>
           <button
             type="submit"

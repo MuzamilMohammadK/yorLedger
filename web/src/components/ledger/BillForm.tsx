@@ -551,7 +551,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
 
   const inputCls = (hasErr?: boolean) =>
     `w-full h-[44px] px-3 rounded-[10px] border ${
-      hasErr ? 'border-rose-500 bg-rose-50/20' : 'border-[#9CA3AF] bg-white'
+      hasErr ? 'border-rose-500 bg-rose-50/20' : 'border-[#a0988a] bg-white'
     } text-[15px] text-slate-900 focus:border-indigo-600 focus:outline-none transition-colors`;
 
   const err = (k: string) => errors[k] && <p className="mt-1 text-xs text-rose-600 font-medium">{errors[k]}</p>;
@@ -725,7 +725,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
                   className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-xl border border-slate-200 shadow-xl overflow-y-auto divide-y divide-slate-100"
                   style={{ maxHeight: '188px' }}
                 >
-                  <div className="px-3 py-1.5 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">Customers</div>
+                  <div className="px-3 py-1.5 bg-slate-50 text-[11px] font-bold text-slate-500">Customers</div>
                   {matchingSuggestions.map((cust, idx) => (
                     <button
                       key={`${cust.name}-${cust.phone}-${idx}`}
@@ -803,8 +803,8 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
         <div className="min-w-0" data-error-field={errors.invoice_no ? 'invoice_no' : undefined}>
           <label htmlFor={`${uid}-bill-no`} className="block text-sm font-bold text-slate-900 mb-1">{t('bill_no')}</label>
           {kind === 'SALE' && invoicePrefix ? (
-            <div className={`flex rounded-[10px] border overflow-hidden ${invoiceState === 'used' || errors.invoice_no ? 'border-rose-500' : 'border-[#9CA3AF]'} focus-within:border-indigo-600`}>
-              <span className="flex items-center px-3 bg-slate-100 text-slate-600 text-[15px] font-mono select-none shrink-0 border-r border-[#9CA3AF]">{invoicePrefix}</span>
+            <div className={`flex rounded-[10px] border overflow-hidden ${invoiceState === 'used' || errors.invoice_no ? 'border-rose-500' : 'border-[#a0988a]'} focus-within:border-indigo-600`}>
+              <span className="flex items-center px-3 bg-slate-100 text-slate-600 text-[15px] font-mono select-none shrink-0 border-r border-[#a0988a]">{invoicePrefix}</span>
               <input ref={billNoRef} id={`${uid}-bill-no`} inputMode="numeric" value={invoiceNo}
                 onChange={e => setInvoiceNo(e.target.value.replace(/\D/g, ''))}
                 onPaste={e => { e.preventDefault(); setInvoiceNo((invoiceNo + e.clipboardData.getData('text')).replace(/\D/g, '')); }}
@@ -846,7 +846,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
           {/* Items card with header and item rows */}
           <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2 box-border min-w-0">
             {/* Header row */}
-            <div className="jw-head pb-2 border-b border-slate-200 text-xs uppercase font-bold text-slate-600">
+            <div className="jw-head pb-2 border-b border-slate-200 text-xs font-bold text-slate-600">
               <div className="text-center">#</div>
               <div className="min-w-0">Saree name</div>
               <div className="text-right">Qty</div>
@@ -896,9 +896,10 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
 
                     {/* Qty */}
                     <div className="jw-col-qty min-w-0" data-error-field={errors[`items.${i}.qty`] ? `items.${i}.qty` : undefined}>
-                      <span className="jw-field-label text-xs uppercase font-bold text-slate-600 mb-1">Qty</span>
+                      <span className="jw-field-label text-xs font-bold text-slate-600 mb-1">Qty</span>
                       <input
                         inputMode="numeric"
+                        aria-label={t('qty')}
                         value={it.qty}
                         onChange={e => {
                           setItem(i, { qty: e.target.value.replace(/\D/g, '') });
@@ -910,7 +911,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
                           });
                         }}
                         className={`w-full h-[44px] px-2 text-[15px] text-right font-medium rounded-[10px] border ${
-                          errors[`items.${i}.qty`] ? 'border-rose-500 bg-rose-50/20' : 'border-[#9CA3AF] bg-white'
+                          errors[`items.${i}.qty`] ? 'border-rose-500 bg-rose-50/20' : 'border-[#a0988a] bg-white'
                         } focus:border-indigo-600 focus:outline-none`}
                       />
                       {errors[`items.${i}.qty`] && <p className="text-xs text-rose-600 text-right mt-1">{errors[`items.${i}.qty`]}</p>}
@@ -918,9 +919,10 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
 
                     {/* Rate */}
                     <div className="jw-col-rate min-w-0" data-error-field={errors[`items.${i}.rate`] ? `items.${i}.rate` : undefined}>
-                      <span className="jw-field-label text-xs uppercase font-bold text-slate-600 mb-1">Rate (₹)</span>
+                      <span className="jw-field-label text-xs font-bold text-slate-600 mb-1">Rate (₹)</span>
                       <input
                         inputMode="decimal"
+                        aria-label="Price (₹)"
                         value={it.rate}
                         placeholder="0"
                         onChange={e => {
@@ -933,7 +935,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
                           });
                         }}
                         className={`w-full h-[44px] px-2 text-[15px] text-right font-medium rounded-[10px] border ${
-                          errors[`items.${i}.rate`] ? 'border-rose-500 bg-rose-50/20' : 'border-[#9CA3AF] bg-white'
+                          errors[`items.${i}.rate`] ? 'border-rose-500 bg-rose-50/20' : 'border-[#a0988a] bg-white'
                         } focus:border-indigo-600 focus:outline-none`}
                       />
                       {errors[`items.${i}.rate`] && <p className="text-xs text-rose-600 text-right mt-1">{errors[`items.${i}.rate`]}</p>}
@@ -941,7 +943,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
 
                     {/* Amount */}
                     <div className="jw-col-amount min-w-0">
-                      <span className="jw-field-label text-xs uppercase font-bold text-slate-600 mb-1">Amount (₹)</span>
+                      <span className="jw-field-label text-xs font-bold text-slate-600 mb-1">Amount (₹)</span>
                       <div className="w-full h-[44px] px-2 flex items-center justify-end font-bold text-slate-900 text-[15px] select-none truncate">
                         {rs(line)}
                       </div>
@@ -1056,7 +1058,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
                     </div>
                     {items.length > 1 && (
                       <button type="button" aria-label={t('remove_item')} onClick={() => setItems(items.filter((_, k) => k !== i))}
-                        className="w-[44px] h-[44px] shrink-0 rounded-[10px] border border-[#9CA3AF] text-slate-500 flex items-center justify-center hover:bg-rose-50 hover:text-rose-600"><Trash2 className="w-4 h-4" /></button>
+                        className="w-[44px] h-[44px] shrink-0 rounded-[10px] border border-[#a0988a] text-slate-500 flex items-center justify-center hover:bg-rose-50 hover:text-rose-600"><Trash2 className="w-4 h-4" /></button>
                     )}
                   </div>
                   {err(`items.${i}.name`)}
@@ -1064,9 +1066,10 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
                   {/* Line 2: Qty | Price (₹) | HSN / SAC | Total */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-start min-w-0">
                     <div className="min-w-0" data-error-field={errors[`items.${i}.qty`] ? `items.${i}.qty` : undefined}>
-                      <label className="block text-xs font-bold uppercase text-slate-600 mb-1">{t('qty')}</label>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">{t('qty')}</label>
                       <input
                         inputMode="numeric"
+                        aria-label={t('qty')}
                         value={it.qty}
                         onChange={e => {
                           setItem(i, { qty: e.target.value.replace(/\D/g, '') });
@@ -1078,9 +1081,10 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
                     </div>
 
                     <div className="min-w-0" data-error-field={errors[`items.${i}.rate`] ? `items.${i}.rate` : undefined}>
-                      <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Price (₹)</label>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Price (₹)</label>
                       <input
                         inputMode="decimal"
+                        aria-label="Price (₹)"
                         value={it.rate}
                         onChange={e => {
                           setItem(i, { rate: e.target.value.replace(/[^\d.]/g, '') });
@@ -1092,10 +1096,11 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
                     </div>
 
                     <div className="min-w-0" data-error-field={inlineHsnErr ? `items.${i}.hsn_code` : undefined}>
-                      <label className="block text-xs font-bold uppercase text-slate-600 mb-1">HSN / SAC</label>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">HSN / SAC</label>
                       <input
                         inputMode="numeric"
                         maxLength={8}
+                        aria-label="HSN / SAC"
                         value={it.hsnCode ?? ''}
                         placeholder="e.g. 5007"
                         onChange={e => {
@@ -1133,7 +1138,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
                     </div>
 
                     <div className="min-w-0 text-right">
-                      <span className="block text-xs font-bold uppercase text-slate-600 mb-1">{t('line_total')}</span>
+                      <span className="block text-xs font-bold text-slate-600 mb-1">{t('line_total')}</span>
                       <span className="block h-[44px] leading-[44px] text-[15px] font-bold text-slate-900 truncate">{rs(line)}</span>
                     </div>
                   </div>
@@ -1162,7 +1167,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
           <select
             value={gstPercent}
             onChange={e => setGstPercent(e.target.value)}
-            className="w-full h-[44px] px-3 rounded-[10px] border border-[#9CA3AF] bg-white text-[15px] text-slate-900 focus:border-indigo-600 focus:outline-none mt-1"
+            className="w-full h-[44px] px-3 rounded-[10px] border border-[#a0988a] bg-white text-[15px] text-slate-900 focus:border-indigo-600 focus:outline-none mt-1"
           >
             {['0', '5', '12', '18', '28'].map(v => <option key={v} value={v}>{v}%</option>)}
           </select>
@@ -1172,7 +1177,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
             <select
               value={taxOverride || 'INTRA'}
               onChange={e => setTaxOverride(e.target.value as any)}
-              className="w-full h-[44px] px-3 rounded-[10px] border border-[#9CA3AF] bg-white text-[15px] text-slate-900 focus:border-indigo-600 focus:outline-none mt-1"
+              className="w-full h-[44px] px-3 rounded-[10px] border border-[#a0988a] bg-white text-[15px] text-slate-900 focus:border-indigo-600 focus:outline-none mt-1"
             >
               <option value="INTRA">{t('same_state')}</option>
               <option value="INTER">{t('other_state')}</option>
@@ -1181,7 +1186,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
             <select
               value={taxOverride}
               onChange={e => setTaxOverride(e.target.value as any)}
-              className="w-full h-[44px] px-3 rounded-[10px] border border-[#9CA3AF] bg-white text-[15px] text-slate-900 focus:border-indigo-600 focus:outline-none mt-1"
+              className="w-full h-[44px] px-3 rounded-[10px] border border-[#a0988a] bg-white text-[15px] text-slate-900 focus:border-indigo-600 focus:outline-none mt-1"
             >
               <option value="">{t('tax_auto')}</option>
               <option value="INTRA">{t('same_state')}</option>
@@ -1199,10 +1204,10 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
           {showMore && (
             <div className="space-y-4 rounded-xl border border-slate-200 p-3 bg-white">
               <div className="grid grid-cols-2 gap-3">
-                <label className="text-xs font-bold uppercase text-slate-600">{t('remind_on')}
+                <label className="text-xs font-bold text-slate-600">{t('remind_on')}
                   <input type="date" value={remindOn} min={billDate} onChange={e => setRemindOn(e.target.value)} className={`${inputCls(false)} mt-1`} />
                 </label>
-                <label className="text-xs font-bold uppercase text-slate-600">{t('remind_before')}
+                <label className="text-xs font-bold text-slate-600">{t('remind_before')}
                   <select value={leadDays} onChange={e => setLeadDays(Number(e.target.value) as 0 | 1 | 3 | 7)} className={`${inputCls(false)} mt-1`} disabled={!remindOn}>
                     <option value={0}>{t('on_the_day')}</option>
                     <option value={1}>{t('one_day_before')}</option>
@@ -1211,8 +1216,8 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
                   </select>
                 </label>
               </div>
-              <label className="block text-xs font-bold uppercase text-slate-600">{t('notes')}
-                <textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} className="w-full px-3 py-2 rounded-[10px] border border-[#9CA3AF] text-[15px] focus:border-indigo-600 focus:outline-none mt-1" />
+              <label className="block text-xs font-bold text-slate-600">{t('notes')}
+                <textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} className="w-full px-3 py-2 rounded-[10px] border border-[#a0988a] text-[15px] focus:border-indigo-600 focus:outline-none mt-1" />
               </label>
             </div>
           )}

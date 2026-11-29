@@ -10,6 +10,7 @@ import { useShell } from '../components/layout/AppShell';
 import { DashboardCharts } from '../components/dashboard/DashboardCharts';
 import { TransactionsTable } from '../components/simple/TransactionsTable';
 import { TallySection } from '../components/tally/TallySection';
+import { EntryChecksCard } from '../components/checks/EntryChecksCard';
 
 const PERIODS: DashboardPeriod[] = ['this_month', 'last_30_days', 'this_quarter', 'this_fy', 'all_time'];
 const PERIOD_KEY = 'yorledger_dash_period';
@@ -41,12 +42,12 @@ export const DashboardPage: React.FC = () => {
   ];
 
   const actions = [
-    { label: t('add_party'), icon: UserPlus, cls: 'bg-indigo-700 hover:bg-indigo-800', onClick: () => navigate('/parties?new=1') },
-    { label: t('new_sale'), icon: ShoppingBag, cls: 'bg-indigo-700 hover:bg-indigo-800', onClick: () => shell.openNewBill({ kind: 'SALE' }) },
-    { label: t('new_purchase'), icon: Truck, cls: 'bg-indigo-700 hover:bg-indigo-800', onClick: () => shell.openNewBill({ kind: 'PURCHASE' }) },
-    { label: t('new_job_work'), icon: Scissors, cls: 'bg-indigo-700 hover:bg-indigo-800', onClick: () => shell.openNewBill({ kind: 'JOB_WORK' }) },
-    { label: t('view_dues'), icon: Wallet, cls: 'bg-indigo-600 hover:bg-indigo-700', onClick: () => navigate('/dues') },
-    { label: t('scan_bill'), icon: Camera, cls: 'bg-indigo-800 hover:bg-indigo-900', onClick: shell.openScan }
+    { label: t('add_party'), icon: UserPlus, cls: 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-100', onClick: () => navigate('/parties?new=1') },
+    { label: t('new_sale'), icon: ShoppingBag, cls: 'bg-indigo-700 border border-indigo-700 text-white hover:bg-indigo-800', onClick: () => shell.openNewBill({ kind: 'SALE' }) },
+    { label: t('new_purchase'), icon: Truck, cls: 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-100', onClick: () => shell.openNewBill({ kind: 'PURCHASE' }) },
+    { label: t('new_job_work'), icon: Scissors, cls: 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-100', onClick: () => shell.openNewBill({ kind: 'JOB_WORK' }) },
+    { label: t('view_dues'), icon: Wallet, cls: 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-100', onClick: () => navigate('/dues') },
+    { label: t('scan_bill'), icon: Camera, cls: 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-100', onClick: shell.openScan }
   ];
 
   return (
@@ -62,13 +63,15 @@ export const DashboardPage: React.FC = () => {
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
           {actions.map(a => (
             <button key={a.label} onClick={a.onClick}
-              className={`${a.cls} min-h-[76px] rounded-2xl text-white flex flex-col items-center justify-center gap-1 px-1 text-center active:scale-[0.98] transition-colors`}>
+              className={`${a.cls} min-h-[76px] rounded-2xl flex flex-col items-center justify-center gap-1 px-1 text-center transition-colors`}>
               <a.icon className="w-6 h-6" />
               <span className="text-xs sm:text-sm font-bold leading-tight">{a.label}</span>
             </button>
           ))}
         </div>
       </section>
+
+      <EntryChecksCard />
 
       {/* §6.3 period selector + six summary cards */}
       <section className="space-y-3">

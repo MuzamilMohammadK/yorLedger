@@ -87,7 +87,8 @@ test('registration creates a PENDING shop + user together; cannot self-approve',
   const uid = 'new-owner';
   const db = as(uid);
   const ok = db.batch();
-  ok.set(db.doc('shops/sN'), shop(uid, 'PENDING'));
+  ok.set(db.doc('shops/sN'), { ...shop(uid, 'PENDING'), gstin: '36AAACM8401P1Z5' });
+  ok.set(db.doc('gstinRegistry/36AAACM8401P1Z5'), { shop_id: 'sN', owner_uid: uid, shop_name: 'N', created_at: now });
   ok.set(db.doc(`users/${uid}`), { shop_id: 'sN', role: 'OWNER', email: 'n@x.in', created_at: now });
   ok.set(db.doc('adminNotifications/n1'), { kind: 'SHOP_REGISTERED', shop_id: 'sN', shop_name: 'N', owner_uid: uid, read_at: null, created_at: now });
   await assertSucceeds(ok.commit());
@@ -225,7 +226,7 @@ test('audit rows are append-only and carry the real actor', async () => {
 
 // ---------------- admin RBAC & data isolation ----------------
 
-test('normal users cannot read or write admin collections; admins cannot read shop bills directly', async () => {
+test('normal users cannot read or write admin collections; admins read shop records but cannot change them', async () => {
   await env.withSecurityRulesDisabled(async ctx => {
     const db = ctx.firestore();
     await db.doc('adminStats/latest').set({ total_documents: 10 });
@@ -250,9 +251,12 @@ test('normal users cannot read or write admin collections; admins cannot read sh
   const viewerDb = as('viewer-1', { admin: true, adminRole: 'viewer' });
   await assertFails(viewerDb.doc('adminStats/latest').set({ total_documents: 0 }));
 
-  // Admin CANNOT read shop financial collections (bills, parties) directly
-  await assertFails(adminDb.doc('shops/sA/bills/b1').get());
-  await assertFails(adminDb.collection('shops/sA/parties').get());
+  // Admins review every shop's records for fraud / risk (product decision 2026-11-29): read only.
+  await assertSucceeds(adminDb.doc('shops/sA/bills/b1').get());
+  await assertSucceeds(adminDb.collection('shops/sA/parties').get());
+  await assertSucceeds(viewerDb.doc('shops/sA/bills/b1').get());
+  await assertFails(adminDb.doc('shops/sA/bills/b1').update({ notes: 'x' }));
+  await assertFails(viewerDb.doc('shops/sA/parties/p1').set(party));
 
   // Viewer admin cannot approve or reject shops
   await assertFails(viewerDb.doc('shops/sP').update({ status: 'APPROVED', verified_by: 'v', verified_at: now, updated_at: now }));
@@ -297,7 +301,8 @@ test('new user without profile, profile without shopId, first shop creation, and
   // New user creating their first shop
   const firstShopDb = as('first-shop-uid');
   const batch = firstShopDb.batch();
-  batch.set(firstShopDb.doc('shops/sFirst'), shop('first-shop-uid', 'PENDING'));
+  batch.set(firstShopDb.doc('shops/sFirst'), { ...shop('first-shop-uid', 'PENDING'), gstin: '29AAACB1234C1Z5' });
+  batch.set(firstShopDb.doc('gstinRegistry/29AAACB1234C1Z5'), { shop_id: 'sFirst', owner_uid: 'first-shop-uid', created_at: now });
   batch.set(firstShopDb.doc('users/first-shop-uid'), { shop_id: 'sFirst', role: 'OWNER', email: 'first@x.in', created_at: now });
   await assertSucceeds(batch.commit());
 
@@ -332,4 +337,88 @@ test('loom log is append-only: create ACTIVE, then only void with a reason', asy
   await assertFails(db.doc('shops/sA/loomLogs/g1').update({ status: 'ACTIVE', void_reason: 'undo' }));
   await assertFails(db.doc('shops/sA/loomLogs/g1').delete());
   await assertFails(as(B).doc('shops/sA/loomLogs/g1').get());
+});
+
+// ---------------- GST network: one GSTIN one shop, bills reach the buyer ----------------
+
+const GA = '37AAACH7409R1Z0', GB = '33AABCK1234M1ZR';
+
+test('a GSTIN can be registered by one shop only', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().doc(`gstinRegistry/${GA}`).set({ shop_id: 'sA', owner_uid: A, created_at: now });
+  });
+  const db = as('dup-owner');
+  const b = db.batch();
+  b.set(db.doc('shops/sDup'), shop('dup-owner', 'PENDING')); // same GSTIN as shop A
+  b.set(db.doc(`gstinRegistry/${GA}`), { shop_id: 'sDup', owner_uid: 'dup-owner', created_at: now });
+  await assertFails(b.commit());
+  const noLock = db.batch();
+  noLock.set(db.doc('shops/sNoLock'), { ...shop('dup-owner', 'PENDING'), gstin: '27AAACR5055K1Z5' });
+  await assertFails(noLock.commit());
+  await assertSucceeds(as('anyone').doc(`gstinRegistry/${GA}`).get());
+  await assertFails(as('anyone').collection('gstinRegistry').get());
+});
+
+test('a sale bill copy reaches the buyer GSTIN; only the buyer sees and imports it', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await db.doc('shops/sB').set({ ...shop(B), gstin: GB, state_code: '33' });
+    await db.doc(`users/${A}`).set({ shop_id: 'sA', role: 'OWNER', email: 'a@x.in', created_at: now });
+    await db.doc(`users/${B}`).set({ shop_id: 'sB', role: 'OWNER', email: 'b@x.in', created_at: now });
+  });
+  const copy = { bill_id: 'b1', buyer_gstin: GB, seller_shop_id: 'sA', seller_owner_uid: A, seller_gstin: GA, seller_name: 'Shop A',
+    invoice_no: 1, bill_date: now, items: [], grand_total: 210000, imported_bill_id: null, cancelled: false, created_at: now };
+  const seller = as(A);
+  await assertSucceeds(seller.doc(`gstinInbox/${GB}/bills/sA_b1`).set(copy));
+  await assertFails(seller.doc(`gstinInbox/${GB}/bills/sA_b2`).set({ ...copy, bill_id: 'b2', seller_gstin: GB })); // fake seller GSTIN
+  await assertFails(seller.doc(`gstinInbox/${GB}/bills/sX_b1`).set(copy)); // id must match shop + bill
+  await assertFails(as(B).doc(`gstinInbox/${GA}/bills/sB_b9`).set({ ...copy, seller_shop_id: 'sA', bill_id: 'b9', buyer_gstin: GA })); // not B's shop
+
+  const buyer = as(B);
+  await assertSucceeds(buyer.collection(`gstinInbox/${GB}/bills`).get());
+  await assertSucceeds(buyer.doc(`gstinInbox/${GB}/bills/sA_b1`).update({ imported_bill_id: 'pb1', imported_shop_id: 'sB', imported_at: now }));
+  await assertFails(buyer.doc(`gstinInbox/${GB}/bills/sA_b1`).update({ grand_total: 1 }));
+  await assertFails(as('stranger').collection(`gstinInbox/${GB}/bills`).get());
+  await assertFails(as(A).collection(`gstinInbox/${GB}/bills`).get()); // seller cannot list the buyer's inbox
+  await assertSucceeds(seller.doc(`gstinInbox/${GB}/bills/sA_b1`).update({ cancelled: true, cancelled_at: now }));
+  await assertFails(seller.doc(`gstinInbox/${GB}/bills/sA_b1`).update({ grand_total: 1 }));
+  await assertFails(seller.doc(`gstinInbox/${GB}/bills/sA_b1`).delete());
+});
+
+// ---------------- admin team: super admin email, trustees, members ----------------
+
+test('super admin by verified email; trustee adds members; invites are role-bound', async () => {
+  const sup = as('super-uid', { email: 'muzamilmohammadk@gmail.com', email_verified: true });
+  const fake = as('fake-uid', { email: 'muzamilmohammadk@gmail.com', email_verified: false });
+  await assertSucceeds(sup.collection('shops').get());
+  await assertSucceeds(sup.doc('shops/sA/bills/b1').get());
+  await assertFails(fake.collection('shops').get());
+
+  // super admin invites a trustee; trustee joins with a verified email
+  await assertSucceeds(sup.doc('adminInvites/t@x.in').set({ email: 't@x.in', role: 'trustee', invited_by_uid: 'super-uid', created_at: now }));
+  await assertFails(sup.doc('adminInvites/muzamilmohammadk@gmail.com').set({ email: 'muzamilmohammadk@gmail.com', role: 'trustee' }));
+  const unverified = as('t-uid', { email: 't@x.in', email_verified: false });
+  await assertFails(unverified.doc('adminMembers/t-uid').set({ email: 't@x.in', role: 'trustee', active: true }));
+  const trustee = as('t-uid', { email: 't@x.in', email_verified: true });
+  await assertFails(trustee.doc('adminMembers/t-uid').set({ email: 't@x.in', role: 'super_admin', active: true }));
+  await assertSucceeds(trustee.doc('adminMembers/t-uid').set({ email: 't@x.in', role: 'trustee', active: true }));
+  await assertSucceeds(trustee.collection('shops').get());
+
+  // trustee may add support / viewer, never another trustee or super admin
+  await assertSucceeds(trustee.doc('adminInvites/v@x.in').set({ email: 'v@x.in', role: 'viewer' }));
+  await assertFails(trustee.doc('adminInvites/t2@x.in').set({ email: 't2@x.in', role: 'trustee' }));
+  await assertFails(trustee.doc('adminInvites/s2@x.in').set({ email: 's2@x.in', role: 'super_admin' }));
+
+  // viewer joins, can read but not approve or invite
+  const viewer = as('v-uid', { email: 'v@x.in', email_verified: true });
+  await assertSucceeds(viewer.doc('adminMembers/v-uid').set({ email: 'v@x.in', role: 'viewer', active: true }));
+  await assertSucceeds(viewer.doc('shops/sA/bills/b1').get());
+  await assertFails(viewer.doc('shops/sP').update({ status: 'APPROVED', verified_by: 'v', verified_at: now, updated_at: now }));
+  await assertFails(viewer.doc('adminInvites/x@x.in').set({ email: 'x@x.in', role: 'viewer' }));
+  // trustee removes the viewer; the viewer loses access
+  await assertSucceeds(trustee.doc('adminMembers/v-uid').delete());
+  await assertFails(viewer.collection('shops').get());
+  // a trustee cannot remove another trustee; super admin can
+  await assertFails(trustee.doc('adminMembers/t-uid').update({ role: 'support' }));
+  await assertSucceeds(sup.doc('adminMembers/t-uid').delete());
 });
