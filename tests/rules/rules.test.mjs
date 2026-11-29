@@ -304,3 +304,32 @@ test('new user without profile, profile without shopId, first shop creation, and
   // Admin reading the shop list
   await assertSucceeds(as(ADMIN, { admin: true, adminRole: 'super_admin' }).collection('shops').get());
 });
+
+// ---------------- own looms & loom log ----------------
+
+test('looms: valid shape only, owner only, never hard-deleted', async () => {
+  const db = as(A);
+  const loom = { loom_no: '1', loom_type: 'HANDLOOM', status: 'IDLE', operation: 'IN_HOUSE', wage_type: 'DAILY', wage_rate_paise: 60000, created_at: now };
+  await assertSucceeds(db.doc('shops/sA/looms/L1').set(loom));
+  await assertFails(db.doc('shops/sA/looms/L2').set({ ...loom, status: 'BROKEN' }));
+  await assertFails(db.doc('shops/sA/looms/L3').set({ ...loom, loom_no: '' }));
+  await assertFails(as(B).doc('shops/sA/looms/L4').set(loom));
+  await assertSucceeds(db.doc('shops/sA/looms/L1').update({ status: 'REPAIR', operation: 'RENTED_OUT' }));
+  await assertFails(db.doc('shops/sA/looms/L1').delete());
+  await assertFails(as(P).doc('shops/sP/looms/L1').set(loom));
+});
+
+test('loom log is append-only: create ACTIVE, then only void with a reason', async () => {
+  const db = as(A);
+  const log = { loom_id: 'L1', loom_no: '1', kind: 'OUTPUT', date: now, status: 'ACTIVE', sarees: 6, output_grams: 4850, created_at: now };
+  await assertSucceeds(db.doc('shops/sA/loomLogs/g1').set(log));
+  await assertFails(db.doc('shops/sA/loomLogs/g2').set({ ...log, status: 'VOID' }));
+  await assertFails(db.doc('shops/sA/loomLogs/g3').set({ ...log, kind: 'GIFT' }));
+  await assertFails(db.doc('shops/sA/loomLogs/g1').update({ sarees: 60 }));
+  await assertFails(db.doc('shops/sA/loomLogs/g1').update({ status: 'VOID' }));
+  await assertFails(db.doc('shops/sA/loomLogs/g1').update({ status: 'VOID', void_reason: 'typo', sarees: 1 }));
+  await assertSucceeds(db.doc('shops/sA/loomLogs/g1').update({ status: 'VOID', void_reason: 'typo', voided_at: now, voided_by: A }));
+  await assertFails(db.doc('shops/sA/loomLogs/g1').update({ status: 'ACTIVE', void_reason: 'undo' }));
+  await assertFails(db.doc('shops/sA/loomLogs/g1').delete());
+  await assertFails(as(B).doc('shops/sA/loomLogs/g1').get());
+});

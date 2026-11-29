@@ -792,7 +792,7 @@ export interface RawMaterial {
   updated_at?: string;
 }
 
-export type RawMaterialTxType = 'PURCHASE' | 'ISSUE_WEAVER' | 'RETURN' | 'WASTAGE';
+export type RawMaterialTxType = 'PURCHASE' | 'ISSUE_WEAVER' | 'RETURN' | 'WASTAGE' | 'SOLD';
 
 export interface RawMaterialTx {
   id: string;
@@ -809,6 +809,13 @@ export interface RawMaterialTx {
   ref_no?: string | null;
   notes?: string | null;
   created_at: string;
+  status?: 'ACTIVE' | 'VOID';
+  source_type?: string | null; // WEAVER_ISSUE | WEAVER_RECEIVE | LOOM_ISSUE | LOOM_RETURN
+  source_id?: string | null;
+  loom_id?: string | null;
+  party_id?: string | null;
+  bill_id?: string | null;
+  void_reason?: string | null;
 }
 
 export interface RawMaterialSummary {
@@ -817,6 +824,9 @@ export interface RawMaterialSummary {
   issued_kg: number;
   returned_kg: number;
   wastage_kg: number;
+  sold_kg?: number;
+  /** Yarn issued to weavers / looms and not yet returned, woven or written off. */
+  with_weavers_kg?: number;
   balance_kg: number;
   stock_value_paise: number;
 }
@@ -849,7 +859,7 @@ export interface OwnLoomRegister {
   updated_at: string;
 }
 
-export type WeaverTxType = 'ISSUE' | 'RECEIVE' | 'WAGE_PAYMENT';
+export type WeaverTxType = 'ISSUE' | 'RECEIVE' | 'WAGE_PAYMENT' | 'YARN_SOLD' | 'ADVANCE';
 
 export interface WeaverTransaction {
   id: string;
@@ -868,12 +878,16 @@ export interface WeaverTransaction {
   finished_item_name?: string;
   sarees_count?: number;
   wastage_kg?: number;
+  leftover_kg?: number;
+  output_kg?: number;
   wage_amount_paise?: number;
   // For WAGE_PAYMENT:
   payment_amount_paise?: number;
   payment_mode?: 'CASH' | 'CHEQUE' | 'NEFT' | 'UPI';
   notes?: string | null;
   created_at: string;
+  status?: 'ACTIVE' | 'VOID';
+  void_reason?: string | null;
 }
 
 export interface WeaverAccountSummary {
@@ -886,6 +900,11 @@ export interface WeaverAccountSummary {
   wages_earned_paise: number;
   wages_paid_paise: number;
   wages_due_paise: number;
+  /** Yarn sold to the weaver (deducted from wages). */
+  yarn_sold_paise?: number;
+  advances_paise?: number;
+  /** Saree weight check: pending yarn vs sarees received (needs standard weight). */
+  over_wastage?: boolean;
 }
 
 export type StaffWageType = 'MONTHLY' | 'DAILY' | 'PIECE_RATE';
@@ -924,6 +943,11 @@ export interface StaffSummary {
   total_advances_paise: number;
   days_present_this_month: number;
   pending_salary_paise: number;
+  half_days_this_month?: number;
+  absent_this_month?: number;
+  earned_this_month_paise?: number;
+  advances_this_month_paise?: number;
+  paid_this_month_paise?: number;
 }
 
 export type PolishingStatus = 'PENDING' | 'RECEIVED' | 'PARTIAL';
@@ -963,4 +987,10 @@ export interface StockProductionAnalysis {
   monthly_comparison: Array<{ month: string; purchased: number; produced: number; sold: number }>;
   polishing_cost_by_person: Array<{ person: string; cost_rupees: number; sarees: number }>;
   raw_material_by_weaver: Array<{ weaver: string; kg: number }>;
+  looms_total?: number;
+  looms_working?: number;
+  looms_idle?: number;
+  looms_repair?: number;
+  looms_rented_out?: number;
+  yarn_on_looms_kg?: number;
 }

@@ -8,7 +8,8 @@ import { collection, onSnapshot, Unsubscribe } from 'firebase/firestore';
 import {
   Party, PaymentRecord, ReturnRecord, Transaction, TransactionItem, PaymentStatus,
   StockMovement, RawMaterial, RawMaterialTx, Weaver, OwnLoomRegister, LoomType,
-  WeaverTransaction, Staff, StaffRecord, PolishingBatch
+  WeaverTransaction, Staff, StaffRecord, PolishingBatch, Loom, LoomLog,
+  LOOM_DEFAULT_ALLOWED_WASTAGE_BP
 } from '@yorbalance/shared';
 import { db } from '../firebase';
 import { toIso, todayIST } from './util';
@@ -19,15 +20,30 @@ type Raw = Record<string, any> & { id: string };
 
 const COLLECTIONS = [
   'parties', 'bills', 'payments', 'returns',
-  'stockMovements', 'polishing'
+  'stockMovements', 'rawMaterials', 'rawMaterialTx',
+  'weavers', 'ownLooms', 'weaverTx', 'staff', 'staffRecords', 'polishing',
+  'looms', 'loomLogs'
 ] as const;
 type Col = typeof COLLECTIONS[number];
+
+/**
+ * Stock & production collections must never block the ledger: if one of these listeners is
+ * refused (e.g. firestore.rules for a new collection not deployed yet), treat it as empty and
+ * keep the app working instead of failing `ready()` for every screen.
+ */
+const NON_BLOCKING = new Set<Col>([
+  'stockMovements', 'rawMaterials', 'rawMaterialTx', 'weavers', 'ownLooms', 'weaverTx',
+  'staff', 'staffRecords', 'polishing', 'looms', 'loomLogs'
+]);
 
 class ShopCache {
   private shopId: string | null = null;
   private raw: Record<Col, Map<string, Raw>> = {
     parties: new Map(), bills: new Map(), payments: new Map(), returns: new Map(),
-    stockMovements: new Map(), polishing: new Map()
+    stockMovements: new Map(), rawMaterials: new Map(), rawMaterialTx: new Map(),
+    weavers: new Map(), ownLooms: new Map(), weaverTx: new Map(),
+    staff: new Map(), staffRecords: new Map(), polishing: new Map(),
+    looms: new Map(), loomLogs: new Map()
   };
   private loaded = new Set<Col>();
   private unsubs: Unsubscribe[] = [];
@@ -48,6 +64,8 @@ class ShopCache {
     staff?: Staff[];
     staffRecords?: StaffRecord[];
     polishing?: PolishingBatch[];
+    looms?: Loom[];
+    loomLogs?: LoomLog[];
   } = {};
 
   get currentShopId() { return this.shopId; }
@@ -76,6 +94,15 @@ class ShopCache {
         },
         err => {
           console.error(`Live sync failed for ${col}:`, err);
+          if (NON_BLOCKING.has(col)) {
+            this.loaded.add(col);
+            if (this.loaded.size === COLLECTIONS.length) {
+              this.readyResolvers.splice(0).forEach(r => r());
+              this.readyRejecters = [];
+            }
+            this.listeners.forEach(l => l());
+            return;
+          }
           this.readyRejecters.splice(0).forEach(r => r(err));
           this.readyResolvers = [];
         }
@@ -128,9 +155,13 @@ class ShopCache {
   rawReturns() { return [...this.raw.returns.values()]; }
   rawStockMovements() { return [...this.raw.stockMovements.values()]; }
   rawPolishing() { return [...this.raw.polishing.values()]; }
-  rawRawMaterialTx(): Raw[] { return []; }
-  rawWeaverTx(): Raw[] { return []; }
-  rawOwnLoomsDoc(): Raw | null { return null; }
+  rawRawMaterialTx(): Raw[] { return [...this.raw.rawMaterialTx.values()]; }
+  rawWeaverTx(): Raw[] { return [...this.raw.weaverTx.values()]; }
+  /** The own-loom register: 'register' (list editor) wins over the older 'current' counts doc. */
+  rawOwnLoomsDoc(): Raw | null {
+    return this.raw.ownLooms.get('register') ?? this.raw.ownLooms.get('current') ?? null;
+  }
+  hasWeaverDoc(id: string) { return this.raw.weavers.has(id); }
 
   mapRawBill(b: Raw): Transaction {
     return this.toTransaction(b, this.payments(), this.returns());
@@ -240,13 +271,231 @@ class ShopCache {
     return (this.memo.stockMovements = out);
   }
 
-  rawMaterials(): RawMaterial[] { return []; }
-  rawMaterialTx(): RawMaterialTx[] { return []; }
-  weavers(): Weaver[] { return []; }
-  ownLooms(): OwnLoomRegister | null { return null; }
-  weaverTx(): WeaverTransaction[] { return []; }
-  staff(): Staff[] { return []; }
-  staffRecords(): StaffRecord[] { return []; }
+  rawMaterials(): RawMaterial[] {
+    if (this.memo.rawMaterials) return this.memo.rawMaterials;
+    const out = [...this.raw.rawMaterials.values()].map(r => ({
+      id: r.id,
+      shop_id: this.shopId!,
+      name: r.name,
+      unit: r.unit || 'kg',
+      unit_price_paise: Number(r.unit_price_paise) || 0,
+      low_stock_threshold_kg: r.low_stock_threshold_kg != null ? Number(r.low_stock_threshold_kg) : 5,
+      created_at: toIso(r.created_at) ?? new Date().toISOString(),
+      updated_at: toIso(r.updated_at) ?? undefined
+    }));
+    return (this.memo.rawMaterials = out);
+  }
+
+  /** Includes VOID rows (with `status`) so history screens can show them; summaries must skip them. */
+  rawMaterialTx(): RawMaterialTx[] {
+    if (this.memo.rawMaterialTx) return this.memo.rawMaterialTx;
+    const out = [...this.raw.rawMaterialTx.values()].map(r => {
+      const mat = this.raw.rawMaterials.get(r.material_id);
+      const w = r.weaver_id ? this.raw.weavers.get(r.weaver_id) : null;
+      return {
+        id: r.id,
+        shop_id: this.shopId!,
+        material_id: r.material_id,
+        material_name: r.material_name || (mat?.name ?? 'Material'),
+        tx_type: r.tx_type,
+        qty_kg: Number(r.qty_kg) || 0,
+        rate_per_kg_paise: Number(r.rate_per_kg_paise) || 0,
+        total_amount_paise: Number(r.total_amount_paise) || 0,
+        weaver_id: r.weaver_id ?? null,
+        weaver_name: r.weaver_name ?? (w?.name ?? null),
+        date: r.date || (toIso(r.created_at)?.slice(0, 10) ?? todayIST()),
+        ref_no: r.ref_no ?? null,
+        notes: r.notes ?? null,
+        created_at: toIso(r.created_at) ?? r.date,
+        status: r.status === 'VOID' ? 'VOID' : 'ACTIVE',
+        source_type: r.source_type ?? null,
+        source_id: r.source_id ?? null,
+        loom_id: r.loom_id ?? null,
+        party_id: r.party_id ?? null,
+        bill_id: r.bill_id ?? null,
+        void_reason: r.void_reason ?? null
+      } as RawMaterialTx;
+    });
+    return (this.memo.rawMaterialTx = out);
+  }
+
+  weavers(): Weaver[] {
+    if (this.memo.weavers) return this.memo.weavers;
+    const fromCol = [...this.raw.weavers.values()].map(r => ({
+      id: r.id,
+      shop_id: this.shopId!,
+      name: r.name,
+      phone: r.phone || '',
+      additional_phones: r.additional_phones ?? [],
+      address: r.address || '',
+      type: (r.type || 'HANDLOOM') as LoomType,
+      looms_count: Number(r.looms_count) || 1,
+      notes: r.notes ?? null,
+      created_at: toIso(r.created_at) ?? new Date().toISOString(),
+      updated_at: toIso(r.updated_at) ?? undefined
+    }));
+    // Legacy: weavers once lived in `parties` as type ARTISAN. They are hidden from the Parties
+    // screen, so list them here; editing one moves it into `weavers` (see ledger.updateWeaver).
+    const legacy = [...this.raw.parties.values()]
+      .filter(p => !p.deleted_at && p.type === 'ARTISAN' && !this.raw.weavers.has(p.id))
+      .map(p => ({
+        id: p.id,
+        shop_id: this.shopId!,
+        name: p.name,
+        phone: p.phone || '',
+        additional_phones: p.additional_phones ?? [],
+        address: p.address || '',
+        type: (p.loom_type || 'HANDLOOM') as LoomType,
+        looms_count: Number(p.looms_count) || 1,
+        notes: p.notes ?? null,
+        created_at: toIso(p.created_at) ?? new Date().toISOString(),
+        updated_at: toIso(p.updated_at) ?? undefined
+      }));
+    return (this.memo.weavers = [...fromCol, ...legacy]);
+  }
+
+  ownLooms(): OwnLoomRegister | null {
+    if (this.memo.ownLooms !== undefined) return this.memo.ownLooms;
+    const raw = this.rawOwnLoomsDoc();
+    if (!raw) return (this.memo.ownLooms = null);
+    const out: OwnLoomRegister = {
+      id: raw.id,
+      shop_id: this.shopId!,
+      handloom_running: Number(raw.handloom_running) || 0,
+      handloom_idle: Number(raw.handloom_idle) || 0,
+      handloom_repair: Number(raw.handloom_repair) || 0,
+      powerloom_running: Number(raw.powerloom_running) || 0,
+      powerloom_idle: Number(raw.powerloom_idle) || 0,
+      powerloom_repair: Number(raw.powerloom_repair) || 0,
+      updated_at: toIso(raw.updated_at) ?? new Date().toISOString()
+    };
+    return (this.memo.ownLooms = out);
+  }
+
+  /** Includes VOID rows (with `status`); summaries must skip them. */
+  weaverTx(): WeaverTransaction[] {
+    if (this.memo.weaverTx) return this.memo.weaverTx;
+    const out = [...this.raw.weaverTx.values()].map(r => {
+      const w = this.raw.weavers.get(r.weaver_id) ?? this.raw.parties.get(r.weaver_id);
+      return {
+        id: r.id,
+        shop_id: this.shopId!,
+        weaver_id: r.weaver_id,
+        weaver_name: r.weaver_name ?? (w?.name ?? 'Weaver'),
+        action_type: r.action_type,
+        date: r.date || (toIso(r.created_at)?.slice(0, 10) ?? todayIST()),
+        material_id: r.material_id ?? null,
+        material_name: r.material_name ?? null,
+        qty_kg: r.qty_kg != null ? Number(r.qty_kg) : undefined,
+        // issueYarnToWeaver writes rate_per_kg_paise; the older recordWeaverTx wrote unit_price_paise
+        unit_price_paise: r.unit_price_paise != null ? Number(r.unit_price_paise)
+          : r.rate_per_kg_paise != null ? Number(r.rate_per_kg_paise) : undefined,
+        total_material_paise: r.total_material_paise != null ? Number(r.total_material_paise)
+          : (r.qty_kg != null && r.rate_per_kg_paise != null ? Math.round(Number(r.qty_kg) * Number(r.rate_per_kg_paise)) : undefined),
+        finished_item_name: r.finished_item_name,
+        sarees_count: r.sarees_count != null ? Number(r.sarees_count) : undefined,
+        wastage_kg: r.wastage_kg != null ? Number(r.wastage_kg) : undefined,
+        leftover_kg: r.leftover_kg != null ? Number(r.leftover_kg) : undefined,
+        output_kg: r.output_kg != null ? Number(r.output_kg) : undefined,
+        wage_amount_paise: r.wage_amount_paise != null ? Number(r.wage_amount_paise) : undefined,
+        payment_amount_paise: r.payment_amount_paise != null ? Number(r.payment_amount_paise) : undefined,
+        payment_mode: r.payment_mode,
+        notes: r.notes ?? null,
+        created_at: toIso(r.created_at) ?? r.date,
+        status: r.status === 'VOID' ? 'VOID' : 'ACTIVE',
+        void_reason: r.void_reason ?? null
+      } as WeaverTransaction;
+    });
+    return (this.memo.weaverTx = out);
+  }
+
+  staff(): Staff[] {
+    if (this.memo.staff) return this.memo.staff;
+    const out = [...this.raw.staff.values()].map(r => ({
+      id: r.id,
+      shop_id: this.shopId!,
+      name: r.name,
+      role: r.role || 'Staff',
+      phone: r.phone || '',
+      wage_type: r.wage_type || 'MONTHLY',
+      wage_amount_paise: Number(r.wage_amount_paise) || 0,
+      joining_date: r.joining_date || (toIso(r.created_at)?.slice(0, 10) ?? todayIST()),
+      status: r.status || 'ACTIVE',
+      created_at: toIso(r.created_at) ?? new Date().toISOString(),
+      updated_at: toIso(r.updated_at) ?? undefined
+    }));
+    return (this.memo.staff = out);
+  }
+
+  staffRecords(): StaffRecord[] {
+    if (this.memo.staffRecords) return this.memo.staffRecords;
+    const out = [...this.raw.staffRecords.values()]
+      .filter(r => r.status !== 'VOID')
+      .map(r => {
+        const s = this.raw.staff.get(r.staff_id);
+        return {
+          id: r.id,
+          shop_id: this.shopId!,
+          staff_id: r.staff_id,
+          staff_name: r.staff_name ?? (s?.name ?? 'Staff'),
+          record_type: r.record_type,
+          date: r.date || (toIso(r.created_at)?.slice(0, 10) ?? todayIST()),
+          attendance_status: r.attendance_status ?? undefined,
+          amount_paise: r.amount_paise != null ? Number(r.amount_paise) : undefined,
+          notes: r.notes ?? null,
+          created_at: toIso(r.created_at) ?? r.date
+        };
+      });
+    return (this.memo.staffRecords = out);
+  }
+
+  looms(): Loom[] {
+    if (this.memo.looms) return this.memo.looms;
+    const out = [...this.raw.looms.values()]
+      .filter(r => !r.deleted_at)
+      .map(r => ({
+        id: r.id,
+        shop_id: this.shopId!,
+        loom_no: String(r.loom_no ?? ''),
+        loom_type: (r.loom_type === 'POWERLOOM' ? 'POWERLOOM' : 'HANDLOOM') as LoomType,
+        status: (r.status === 'WORKING' || r.status === 'REPAIR' ? r.status : 'IDLE') as Loom['status'],
+        status_since: r.status_since ?? null,
+        operation: (r.operation === 'RENTED_OUT' ? 'RENTED_OUT' : 'IN_HOUSE') as Loom['operation'],
+        location: r.location ?? null,
+        weaver_id: r.weaver_id ?? null,
+        worker_name: r.worker_name ?? null,
+        worker_phone: r.worker_phone ?? null,
+        wage_type: (r.wage_type === 'PIECE' || r.wage_type === 'MONTHLY' ? r.wage_type : 'DAILY') as Loom['wage_type'],
+        wage_rate_paise: Number(r.wage_rate_paise) || 0,
+        wage_gst_bp: Number(r.wage_gst_bp) || 0,
+        std_grams_per_saree: Number(r.std_grams_per_saree) || 0,
+        allowed_wastage_bp: r.allowed_wastage_bp != null ? Number(r.allowed_wastage_bp) : LOOM_DEFAULT_ALLOWED_WASTAGE_BP,
+        default_item_name: r.default_item_name || 'Silk Saree',
+        lease: r.lease ?? null,
+        notes: r.notes ?? null,
+        created_at: toIso(r.created_at) ?? new Date().toISOString(),
+        updated_at: toIso(r.updated_at) ?? undefined
+      }))
+      .sort((a, b) => a.loom_no.localeCompare(b.loom_no, undefined, { numeric: true }));
+    return (this.memo.looms = out);
+  }
+
+  /** Includes VOID rows; computeLoomAccount skips them. */
+  loomLogs(): LoomLog[] {
+    if (this.memo.loomLogs) return this.memo.loomLogs;
+    const out = [...this.raw.loomLogs.values()].map(r => ({
+      ...r,
+      id: r.id,
+      shop_id: this.shopId!,
+      loom_id: r.loom_id,
+      loom_no: String(r.loom_no ?? ''),
+      kind: r.kind,
+      date: r.date || (toIso(r.created_at)?.slice(0, 10) ?? todayIST()),
+      status: r.status === 'VOID' ? 'VOID' : 'ACTIVE',
+      created_at: toIso(r.created_at) ?? `${r.date}T00:00:00Z`
+    } as LoomLog));
+    return (this.memo.loomLogs = out);
+  }
 
   polishing(): PolishingBatch[] {
     if (this.memo.polishing) return this.memo.polishing;

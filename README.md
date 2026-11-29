@@ -40,12 +40,29 @@ shops/{shopId}/settings/{doc}
 shops/{shopId}/stockMovements/{id}  OPENING | PURCHASE | SALE | SALE_RETURN | PURCHASE_RETURN | POLISH_OUT | POLISH_IN | COUNT_ADJUST
 shops/{shopId}/stockCounts/{id}     physical count snapshots per HSN
 shops/{shopId}/polishing/{id}       sarees given to / received from polishers
+shops/{shopId}/rawMaterials/{id}    yarn / zari masters (rate per kg)
+shops/{shopId}/rawMaterialTx/{id}   PURCHASE | ISSUE_WEAVER | RETURN | WASTAGE | SOLD (ACTIVE | VOID, source_id links)
+shops/{shopId}/weavers/{id}         outside weavers
+shops/{shopId}/weaverTx/{id}        ISSUE | RECEIVE | WAGE_PAYMENT | ADVANCE | YARN_SOLD
+shops/{shopId}/staff/{id}           staff register; staffRecords/{id} attendance, advances, salary
+shops/{shopId}/ownLooms/current     own-loom counts (kept in step with looms/)
+shops/{shopId}/looms/{id}           each own handloom / powerloom: status, worker, wage, rent-out lease
+shops/{shopId}/loomLogs/{id}        append-only: STATUS | ATTENDANCE | WORK | YARN_ISSUE | YARN_RETURN | OUTPUT |
+                                    WAGE_PAYMENT | RENT_CHARGE | RENT_RECEIPT | EXPENSE (void only, with reason)
 ```
 
 ### Tally & Polishing
 - Dashboard shows the latest 5 recent transactions (Firestore `limit(5)` query) followed by the **Tally** section (`TallySection`), which is also reachable in full under **Stock & Production → Tally & HSN**.
 - Supports HSN prefix filtering, date presets/custom range, person filter, Sales/Production/Both toggle, CSV & PDF export, HSN-wise stock balance equation (`Opening + Purchased + Produced − Sold`), physical count variance posting (`COUNT_ADJUST`), and polishing tracking (with optional job-work bill creation).
-- **Stock & Production rework**: Final tabs `Tally & HSN | Finished Stock | Raw Materials | Weavers & Looms | Polishing | Stock Analysis` (`?tab=staff` redirects to `weavers`). Movement tables support `ACTIVE`/`VOID` with mandatory void reasons, negative-stock safety checks, non-clamped raw yarn inventory, weaver yarn reconciliation & wages due math, and oldest-first polishing payment allocation (`migrations/013_stock_rework.sql`).
+- **Stock & Production**: tabs `Tally & HSN | Finished Stock | Raw Materials | Weavers | Own Looms | Staff & Attendance | Polishing | Stock Analysis` (`?tab=materials|weavers|looms|staff|polishing|analytics`).
+- **Own looms** (`shared/src/looms.ts`, unit-tested): every handloom / powerloom with status (Working / Idle / Under repair, with history),
+  worker and wage (per day / per saree / per month pro-rated on 26 days, optional GST on job-work wages), and optional
+  **rent-out** terms: renter, rent per month / day / saree with GST (inclusive or added; CGST+SGST or IGST by GSTIN state),
+  who supplies yarn (shop free / shop charged with GST / renter), who pays wages, and who owns and sells the sarees (renter's
+  sarees never enter shop stock). Per loom: daily attendance (bulk screen), work log (hours, metres, sarees, design), yarn given
+  and returned (moves raw-material stock), sarees off the loom with total weight and waste, checked against the yarn on the
+  loom (e.g. 5 kg yarn → ~5 kg sarees, default 3% allowed), wages paid, rent charged (uncharged months flagged) and received,
+  repair / spares / power expenses. Every entry is voidable with a reason; linked yarn and stock rows are voided with it. Movement tables support `ACTIVE`/`VOID` with mandatory void reasons, negative-stock safety checks, non-clamped raw yarn inventory, weaver yarn reconciliation & wages due math, and oldest-first polishing payment allocation (`migrations/013_stock_rework.sql`).
 - Reference SQL schemas are documented in `migrations/012_tally_and_polish.sql` and `migrations/013_stock_rework.sql`.
 
 ## Tests (§19)

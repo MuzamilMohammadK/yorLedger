@@ -789,9 +789,21 @@ export const api = {
     const s = await shopReady();
     return ledger.recordWeaverTx(s.id, payload);
   },
-  getStaff: async () => {
+  getStaff: async (month?: string) => {
     const s = await shopReady();
-    return compute.getStaffSummary(s.id);
+    return compute.getStaffSummary(s.id, month);
+  },
+  getStaffRecords: async (staffId?: string) => {
+    await shopReady();
+    return cache.staffRecords()
+      .filter(r => !staffId || r.staff_id === staffId)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
+  },
+  getWeaverHistory: async (weaverId: string, includeVoided = false) => {
+    await shopReady();
+    return cache.weaverTx()
+      .filter(t => t.weaver_id === weaverId && (includeVoided || t.status !== 'VOID'))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
   },
   createStaff: async (payload: { name: string; role: string; phone: string; wage_type: any; wage_amount_paise: number; joining_date?: string }) => {
     const s = await shopReady();
@@ -821,9 +833,45 @@ export const api = {
     const s = await shopReady();
     return compute.getStockProductionAnalysis(s.id, dateRange);
   },
-  clearRemovedStockData: async () => {
+
+  // ---------- Own looms ----------
+  getLooms: async (range?: { from?: string; to?: string }) => {
     const s = await shopReady();
-    return ledger.clearRemovedStockData(s.id);
+    return compute.getLoomsSummary(s.id, range);
+  },
+  getLoomLogs: async (loomId?: string, includeVoided = false) => {
+    await shopReady();
+    return cache.loomLogs()
+      .filter(l => (!loomId || l.loom_id === loomId) && (includeVoided || l.status !== 'VOID'))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
+  },
+  createLoom: async (payload: ledger.LoomPayload) => {
+    const s = await shopReady();
+    return ledger.createLoom(s.id, payload);
+  },
+  updateLoom: async (id: string, payload: ledger.LoomPayload) => {
+    const s = await shopReady();
+    return ledger.updateLoom(s.id, id, payload);
+  },
+  setLoomStatus: async (id: string, status: Parameters<typeof ledger.setLoomStatus>[2], payload?: { date?: string; reason?: string | null }) => {
+    const s = await shopReady();
+    return ledger.setLoomStatus(s.id, id, status, payload);
+  },
+  retireLoom: async (id: string, reason: string) => {
+    const s = await shopReady();
+    return ledger.retireLoom(s.id, id, reason);
+  },
+  addLoomLog: async (payload: ledger.LoomLogPayload) => {
+    const s = await shopReady();
+    return ledger.addLoomLog(s, payload);
+  },
+  markLoomAttendance: async (date: string, marks: Parameters<typeof ledger.markLoomAttendance>[2]) => {
+    const s = await shopReady();
+    return ledger.markLoomAttendance(s.id, date, marks);
+  },
+  voidLoomLog: async (id: string, reason: string) => {
+    const s = await shopReady();
+    return ledger.voidLoomLog(s.id, id, reason);
   },
 
   // ---------- Tally & HSN Balance ----------

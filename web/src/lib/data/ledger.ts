@@ -11,7 +11,9 @@ import {
   UpdateShopProfilePayload, UpdateGSTSettingsPayload, computeTax, computeReturn,
   normalizeInvoice, normalizePhone, validateGSTIN, getStateCodeByName, validatePayment,
   validatePolishReceive, wouldVoidCauseNegative, allocatePolishPayments, TallyMovementKind,
-  StockMovementType, RawMaterialTxType, LoomType, WeaverTxType, StaffWageType, StaffRecordType, PolishingStatus
+  StockMovementType, RawMaterialTxType, LoomType, WeaverTxType, StaffWageType, StaffRecordType, PolishingStatus,
+  LoomLease, LoomStatus, LoomOperation, LoomWageType, LoomAttendance, LoomLogKind, splitGst, computeRentCharge,
+  loomStatusCounts, LOOM_DEFAULT_ALLOWED_WASTAGE_BP
 } from '@yorbalance/shared';
 import { auth, db } from '../firebase';
 import { cache } from './cache';
@@ -142,6 +144,24 @@ export async function deleteParty(shopId: string, partyId: string) {
 }
 
 // ---------------- Bills ----------------
+
+/** A digits-only bill number for auto-created bills (createBill accepts digits only). */
+function autoBillNo(): string {
+  return String(Date.now()).slice(-9);
+}
+
+/** Split a typed bill number like "RM-0042" or "INV/12" into prefix + digits for createBill. */
+function splitBillNo(raw: string | null | undefined): { invoice_no: string; invoice_prefix?: string } {
+  const t = (raw ?? '').trim();
+  const m = /^(.*?)(\d+)$/.exec(t);
+  if (!m || !m[2].replace(/^0+/, '')) return { invoice_no: autoBillNo() };
+  return m[1] ? { invoice_no: m[2], invoice_prefix: m[1] } : { invoice_no: m[2] };
+}
+
+/** One bill line for a weight-based item: qty 1, rate = exact total, so the bill equals kg × rate. */
+function kgBillLine(name: string, qtyKg: number, totalPaise: number, hsn?: string | null) {
+  return { name: `${name} (${Number(qtyKg.toFixed(3))} kg)`, qty: 1, rate: Math.round(totalPaise), hsn_code: hsn?.trim() || null };
+}
 
 export function nextSaleInvoiceNo(): number {
   const max = cache.rawBills().filter(b => b.kind === 'SALE').reduce((m, b) => Math.max(m, b.invoice_no), 0);
@@ -623,22 +643,30 @@ export async function recordRawMaterialTx(shopId: string, payload: {
   if (!payload.qty_kg || payload.qty_kg <= 0) throw new AppError('Quantity must be greater than zero', 'VALIDATION_ERROR', { qty_kg: 'Must be > 0' });
 
   const mat = cache.rawMaterials().find(m => m.id === payload.material_id);
+  if (!mat) throw new AppError('Material not found', 'NOT_FOUND', { material_id: 'Not found' }, 404);
   const total_amount_paise = Math.round(payload.qty_kg * payload.rate_per_kg_paise);
+  const w = payload.weaver_id ? cache.weavers().find(x => x.id === payload.weaver_id) : null;
 
   const r = doc(col(shopId, 'rawMaterialTx'));
-  await setDoc(r, {
+  const batch = writeBatch(db);
+  batch.set(r, {
     material_id: payload.material_id,
-    material_name: mat?.name ?? 'Material',
+    material_name: mat.name,
     tx_type: payload.tx_type,
     qty_kg: payload.qty_kg,
     rate_per_kg_paise: Math.floor(payload.rate_per_kg_paise),
     total_amount_paise,
     weaver_id: payload.weaver_id || null,
+    weaver_name: w?.name ?? null,
     date: payload.date || todayIST(),
     ref_no: payload.ref_no?.trim() || null,
     notes: payload.notes?.trim() || null,
+    status: 'ACTIVE',
+    created_by: auth.currentUser?.uid ?? null,
     created_at: serverTimestamp()
   });
+  audit(batch, shopId, 'raw_movement', r.id, 'CREATE', null, { tx_type: payload.tx_type, qty_kg: payload.qty_kg });
+  await batch.commit();
   return r.id;
 }
 
@@ -707,46 +735,56 @@ export async function updateWeaver(shopId: string, weaverId: string, payload: Pa
   if (payload.looms_count !== undefined) patch.looms_count = Math.max(1, Math.floor(payload.looms_count || 1));
   if (payload.notes !== undefined) patch.notes = payload.notes?.trim() || null;
 
-  // Check if existing doc is in `weavers` collection or `parties` collection
-  const existingWeaver = cache.weavers().find(w => w.id === weaverId);
-  const isInParties = !cache.weavers().some(w => w.id === weaverId && (cache as any).raw.weavers.has(weaverId));
-
-  if (isInParties) {
-    // Migrate to `weavers` collection and delete from `parties`
-    const r = doc(col(shopId, 'weavers'), weaverId);
-    await setDoc(r, {
-      name: existingWeaver?.name ?? '',
-      phone: existingWeaver?.phone ?? '',
-      additional_phones: existingWeaver?.additional_phones ?? [],
-      address: existingWeaver?.address ?? '',
-      type: existingWeaver?.type ?? 'HANDLOOM',
-      looms_count: existingWeaver?.looms_count ?? 1,
-      notes: existingWeaver?.notes ?? null,
-      ...patch
-    });
-    try {
-      await deleteDoc(ref(shopId, 'parties', weaverId));
-    } catch { /* ignore if already gone */ }
-  } else {
+  if (cache.hasWeaverDoc(weaverId)) {
     await updateDoc(ref(shopId, 'weavers', weaverId), patch);
+    return;
   }
+
+  // Legacy weaver stored in `parties` (type ARTISAN): copy it into `weavers` under the same id,
+  // so yarn / wage history keyed by weaver_id stays attached. The party is soft-deleted only when
+  // no bill points at it (rules forbid hard deletes, and bills must keep their party).
+  const existing = cache.weavers().find(w => w.id === weaverId);
+  if (!existing) throw new AppError('Weaver not found', 'NOT_FOUND', undefined, 404);
+  const batch = writeBatch(db);
+  batch.set(ref(shopId, 'weavers', weaverId), {
+    name: existing.name,
+    phone: existing.phone,
+    additional_phones: existing.additional_phones ?? [],
+    address: existing.address,
+    type: existing.type,
+    looms_count: existing.looms_count,
+    notes: existing.notes ?? null,
+    created_at: serverTimestamp(),
+    ...patch
+  });
+  if (!cache.rawBills().some(b => b.party_id === weaverId)) {
+    batch.update(ref(shopId, 'parties', weaverId), { deleted_at: serverTimestamp(), updated_at: serverTimestamp() });
+  }
+  audit(batch, shopId, 'weaver', weaverId, 'EDIT', null, patch);
+  await batch.commit();
 }
 
 export async function deleteWeaver(shopId: string, weaverId: string) {
   // Block delete when weaver has yarn or wage entries
-  const hasYarn = cache.rawMaterialTx().some(t => t.weaver_id === weaverId);
-  const hasWeaverTx = cache.weaverTx().some(t => t.weaver_id === weaverId);
+  const hasYarn = cache.rawMaterialTx().some(t => t.weaver_id === weaverId && t.status !== 'VOID');
+  const hasWeaverTx = cache.weaverTx().some(t => t.weaver_id === weaverId && t.status !== 'VOID');
+  const onLoom = cache.looms().some(l => l.weaver_id === weaverId);
   if (hasYarn || hasWeaverTx) {
     throw new AppError('Cannot delete this weaver: they have recorded yarn issues or wage transactions. Clear them before removing.', 'WEAVER_HAS_TRANSACTIONS', undefined, 400);
   }
+  if (onLoom) {
+    throw new AppError('This weaver is assigned to one of your looms. Change the loom\'s weaver first.', 'WEAVER_ON_LOOM', undefined, 400);
+  }
 
-  // Delete from weavers subcollection, and also cleanup from parties if it existed there
-  try {
+  if (cache.hasWeaverDoc(weaverId)) {
     await deleteDoc(ref(shopId, 'weavers', weaverId));
-  } catch { /* ignore */ }
-  try {
-    await deleteDoc(ref(shopId, 'parties', weaverId));
-  } catch { /* ignore */ }
+  }
+  // Legacy ARTISAN party with the same id: soft delete (hard deletes are blocked by rules),
+  // and never touch a party that has bills.
+  const party = cache.rawParty(weaverId);
+  if (party && party.type === 'ARTISAN' && !party.deleted_at && !cache.rawBills().some(b => b.party_id === weaverId)) {
+    await updateDoc(ref(shopId, 'parties', weaverId), { deleted_at: serverTimestamp(), updated_at: serverTimestamp() });
+  }
 }
 
 export async function updateOwnLooms(shopId: string, payload: {
@@ -786,6 +824,33 @@ export async function recordWeaverTx(shopId: string, payload: {
 }) {
   if (!payload.weaver_id) throw new AppError('Weaver is required', 'VALIDATION_ERROR', { weaver_id: 'Required' });
 
+  // ISSUE and RECEIVE go through the atomic writers so the yarn / stock rows are linked
+  // (source_id) and voiding the weaver entry also voids them.
+  if (payload.action_type === 'ISSUE') {
+    if (!payload.material_id) throw new AppError('Material is required for issue', 'VALIDATION_ERROR', { material_id: 'Required' });
+    const mat = cache.rawMaterials().find(m => m.id === payload.material_id);
+    return issueYarnToWeaver(shopId, {
+      weaver_id: payload.weaver_id,
+      material_id: payload.material_id,
+      qty_kg: Number(payload.qty_kg),
+      mode: 'JOBWORK',
+      rate_per_kg_paise: payload.unit_price_paise ?? mat?.unit_price_paise ?? 0,
+      date: payload.date,
+      notes: payload.notes
+    });
+  }
+  if (payload.action_type === 'RECEIVE') {
+    return receiveSareesFromWeaver(shopId, {
+      weaver_id: payload.weaver_id,
+      finished_item_name: payload.finished_item_name?.trim() || 'Silk Saree',
+      sarees_count: Number(payload.sarees_count),
+      wastage_kg: payload.wastage_kg,
+      wage_amount_paise: payload.wage_amount_paise ?? 0,
+      date: payload.date,
+      notes: payload.notes
+    });
+  }
+
   const w = cache.weavers().find(x => x.id === payload.weaver_id);
   const data: Record<string, unknown> = {
     weaver_id: payload.weaver_id,
@@ -796,41 +861,25 @@ export async function recordWeaverTx(shopId: string, payload: {
     created_at: serverTimestamp()
   };
 
-  if (payload.action_type === 'ISSUE') {
-    if (!payload.material_id) throw new AppError('Material is required for issue', 'VALIDATION_ERROR', { material_id: 'Required' });
-    if (!payload.qty_kg || payload.qty_kg <= 0) throw new AppError('Quantity must be > 0', 'VALIDATION_ERROR', { qty_kg: 'Must be > 0' });
-    const mat = cache.rawMaterials().find(m => m.id === payload.material_id);
-    const unitPrice = payload.unit_price_paise != null ? Math.floor(payload.unit_price_paise) : (mat?.unit_price_paise ?? 0);
-    data.material_id = payload.material_id;
-    data.material_name = mat?.name ?? 'Material';
-    data.qty_kg = payload.qty_kg;
-    data.unit_price_paise = unitPrice;
-    data.total_material_paise = Math.round(payload.qty_kg * unitPrice);
-
-    // Also mirror to rawMaterialTx as ISSUE_WEAVER
-    await recordRawMaterialTx(shopId, {
-      material_id: payload.material_id,
-      tx_type: 'ISSUE_WEAVER',
-      qty_kg: payload.qty_kg,
-      rate_per_kg_paise: unitPrice,
-      weaver_id: payload.weaver_id,
-      date: payload.date,
-      notes: payload.notes
-    });
-  } else if (payload.action_type === 'RECEIVE') {
-    if (!payload.sarees_count || payload.sarees_count <= 0) throw new AppError('Sarees count must be > 0', 'VALIDATION_ERROR', { sarees_count: 'Must be > 0' });
-    data.finished_item_name = payload.finished_item_name?.trim() || 'Silk Saree';
-    data.sarees_count = Math.floor(payload.sarees_count);
-    data.wastage_kg = payload.wastage_kg != null ? Number(payload.wastage_kg) : 0;
-    data.wage_amount_paise = payload.wage_amount_paise != null ? Math.floor(payload.wage_amount_paise) : 0;
-  } else if (payload.action_type === 'WAGE_PAYMENT') {
+  if (payload.action_type === 'WAGE_PAYMENT') {
     if (!payload.payment_amount_paise || payload.payment_amount_paise <= 0) throw new AppError('Payment amount must be > 0', 'VALIDATION_ERROR', { payment_amount_paise: 'Must be > 0' });
     data.payment_amount_paise = Math.floor(payload.payment_amount_paise);
     data.payment_mode = payload.payment_mode || 'CASH';
+  } else if (payload.action_type === 'ADVANCE') {
+    if (!payload.payment_amount_paise || payload.payment_amount_paise <= 0) throw new AppError('Advance amount must be > 0', 'VALIDATION_ERROR', { payment_amount_paise: 'Must be > 0' });
+    data.payment_amount_paise = Math.floor(payload.payment_amount_paise);
+    data.payment_mode = payload.payment_mode || 'CASH';
+  } else {
+    throw new AppError('Unknown weaver entry type', 'VALIDATION_ERROR');
   }
+  data.status = 'ACTIVE';
+  data.created_by = auth.currentUser?.uid ?? null;
 
   const r = doc(col(shopId, 'weaverTx'));
-  await setDoc(r, data);
+  const batch = writeBatch(db);
+  batch.set(r, data);
+  audit(batch, shopId, 'weaver_tx', r.id, 'CREATE', null, { action_type: payload.action_type, amount_paise: data.payment_amount_paise });
+  await batch.commit();
   return r.id;
 }
 
@@ -888,6 +937,12 @@ export async function recordStaffRecord(shopId: string, payload: {
 }) {
   if (!payload.staff_id) throw new AppError('Staff is required', 'VALIDATION_ERROR', { staff_id: 'Required' });
   const s = cache.staff().find(x => x.id === payload.staff_id);
+  if (payload.record_type === 'ATTENDANCE' && !payload.attendance_status) {
+    throw new AppError('Choose Present, Half day or Absent', 'VALIDATION_ERROR', { attendance_status: 'Required' });
+  }
+  if ((payload.record_type === 'ADVANCE' || payload.record_type === 'SALARY_PAY') && !((payload.amount_paise ?? 0) > 0)) {
+    throw new AppError('Amount must be greater than zero', 'VALIDATION_ERROR', { amount_paise: 'Must be > 0' });
+  }
 
   const r = doc(col(shopId, 'staffRecords'));
   await setDoc(r, {
@@ -1025,6 +1080,7 @@ export async function givePolish(shop: Shop, payload: {
   qty: number;
   unit_price_paise: number;
   create_job_work_bill?: boolean;
+  gst_bp?: number;
   notes?: string | null;
 }) {
   const qty = Math.floor(payload.qty);
@@ -1038,12 +1094,16 @@ export async function givePolish(shop: Shop, payload: {
   let bill_id: string | null = null;
 
   if (payload.create_job_work_bill && payload.party_id) {
+    const party = cache.rawParty(payload.party_id);
     const created = await createBill(shop, {
       kind: 'JOB_WORK',
       party_id: payload.party_id,
-      invoice_no: `JW-${Date.now().toString().slice(-6)}`,
+      customer_name: party?.name ?? payload.person_name.trim(),
+      customer_phone: String(party?.phone ?? ''),
+      invoice_no: autoBillNo(),
+      invoice_prefix: 'JW-',
       bill_date: date,
-      gst_bp: 0,
+      gst_bp: Math.max(0, Math.floor(payload.gst_bp ?? 0)),
       items: [{ name: `${payload.item_name.trim()} (Polish)`, qty, rate: unit, hsn_code: null }],
       notes: payload.notes?.trim() || 'Polishing job work',
       source: 'MANUAL'
@@ -1079,6 +1139,9 @@ export async function givePolish(shop: Shop, payload: {
     qty: -qty,
     party_id: payload.party_id ?? null,
     bill_id,
+    source_type: 'POLISH',
+    source_id: r.id,
+    status: 'ACTIVE',
     created_at: serverTimestamp()
   });
   await batch.commit();
@@ -1092,6 +1155,7 @@ export async function receivePolish(shopId: string, batchId: string, payload: {
 }) {
   const raw = cache.rawPolishing().find(p => p.id === batchId);
   if (!raw) throw new AppError('Polishing entry not found', 'NOT_FOUND', undefined, 404);
+  if (raw.record_status === 'VOID') throw new AppError('This polishing entry is void', 'ALREADY_VOID', undefined, 409);
   const sent = Number(raw.sarees_sent ?? 0);
   const already = Number(raw.sarees_received ?? 0);
   const err = validatePolishReceive(sent, already, Math.floor(payload.receive_qty));
@@ -1118,6 +1182,9 @@ export async function receivePolish(shopId: string, batchId: string, payload: {
     movement_type: 'POLISH_IN',
     qty: receiveNow,
     party_id: raw.party_id ?? null,
+    source_type: 'POLISH',
+    source_id: batchId,
+    status: 'ACTIVE',
     created_at: serverTimestamp()
   });
   await batch.commit();
@@ -1205,26 +1272,26 @@ export async function addRawStockPurchase(
     rate_per_kg_paise: number;
     bill_no?: string | null;
     create_payable_bill?: boolean;
+    gst_bp?: number;
+    hsn_code?: string | null;
     notes?: string | null;
   }
 ) {
+  if (!payload.material_id) throw new AppError('Choose the yarn / material', 'VALIDATION_ERROR', { material_id: 'Required' });
   if (!(payload.qty_kg > 0)) throw new AppError('Quantity must be > 0', 'VALIDATION_ERROR', { qty_kg: 'Must be > 0' });
+  if (!(payload.rate_per_kg_paise >= 0)) throw new AppError('Rate cannot be negative', 'VALIDATION_ERROR', { rate_per_kg_paise: 'Invalid' });
+  if (payload.create_payable_bill && !payload.supplier_id) throw new AppError('Choose the supplier to create a purchase bill', 'VALIDATION_ERROR', { supplier_id: 'Required' });
   const totalAmount = Math.round(payload.qty_kg * payload.rate_per_kg_paise);
+  const mat = cache.rawMaterials().find(m => m.id === payload.material_id);
   let billId: string | null = null;
   if (payload.create_payable_bill && payload.supplier_id) {
-    const mat = cache.rawMaterials().find(m => m.id === payload.material_id);
     const created = await createBill(shop, {
       kind: 'PURCHASE',
       party_id: payload.supplier_id,
-      invoice_no: payload.bill_no?.trim() || `RM-${Date.now().toString().slice(-6)}`,
+      ...splitBillNo(payload.bill_no),
       bill_date: payload.date,
-      gst_bp: 0,
-      items: [{
-        name: mat?.name ?? 'Raw Yarn',
-        qty: Math.max(1, Math.round(payload.qty_kg)),
-        rate: Math.round(totalAmount / Math.max(1, Math.round(payload.qty_kg))),
-        hsn_code: null
-      }],
+      gst_bp: Math.max(0, Math.floor(payload.gst_bp ?? 0)),
+      items: [kgBillLine(mat?.name ?? 'Raw Yarn', payload.qty_kg, totalAmount, payload.hsn_code)],
       notes: payload.notes?.trim() || 'Raw material purchase',
       source: 'MANUAL'
     });
@@ -1235,6 +1302,7 @@ export async function addRawStockPurchase(
   const batch = writeBatch(db);
   batch.set(r, {
     material_id: payload.material_id,
+    material_name: mat?.name ?? 'Yarn',
     tx_type: 'PURCHASE',
     qty_kg: payload.qty_kg,
     rate_per_kg_paise: Math.floor(payload.rate_per_kg_paise),
@@ -1262,10 +1330,13 @@ export async function sellRawMaterial(
     qty_kg: number;
     rate_per_kg_paise: number;
     create_sale_bill?: boolean;
+    gst_bp?: number;
+    hsn_code?: string | null;
     notes?: string | null;
   }
 ) {
   if (!payload.party_id) throw new AppError('Buyer is required', 'VALIDATION_ERROR', { party_id: 'Required' });
+  if (!payload.material_id) throw new AppError('Choose the yarn / material', 'VALIDATION_ERROR', { material_id: 'Required' });
   if (!(payload.qty_kg > 0)) throw new AppError('Quantity must be > 0', 'VALIDATION_ERROR', { qty_kg: 'Must be > 0' });
   const totalAmount = Math.round(payload.qty_kg * payload.rate_per_kg_paise);
   const mat = cache.rawMaterials().find(m => m.id === payload.material_id);
@@ -1277,13 +1348,8 @@ export async function sellRawMaterial(
       party_id: payload.party_id,
       invoice_no: String(nextSaleInvoiceNo()),
       bill_date: payload.date,
-      gst_bp: 0,
-      items: [{
-        name: `${mat?.name ?? 'Yarn'} (${payload.qty_kg} kg)`,
-        qty: Math.max(1, Math.round(payload.qty_kg)),
-        rate: Math.round(totalAmount / Math.max(1, Math.round(payload.qty_kg))),
-        hsn_code: null
-      }],
+      gst_bp: Math.max(0, Math.floor(payload.gst_bp ?? 0)),
+      items: [kgBillLine(mat?.name ?? 'Yarn', payload.qty_kg, totalAmount, payload.hsn_code)],
       notes: payload.notes?.trim() || 'Yarn sale',
       source: 'MANUAL'
     });
@@ -1294,6 +1360,7 @@ export async function sellRawMaterial(
   const batch = writeBatch(db);
   batch.set(r, {
     material_id: payload.material_id,
+    material_name: mat?.name ?? 'Yarn',
     tx_type: 'SOLD',
     qty_kg: payload.qty_kg,
     rate_per_kg_paise: Math.floor(payload.rate_per_kg_paise),
@@ -1315,6 +1382,10 @@ export async function voidRawMaterialTx(shopId: string, txId: string, reason: st
   if (!reason?.trim()) throw new AppError('Void reason is required', 'VALIDATION_ERROR', { reason: 'Required' });
   const cur = cache.rawMaterialTx().find(t => t.id === txId);
   if (!cur) throw new AppError('Raw material movement not found', 'NOT_FOUND', undefined, 404);
+  if (cur.status === 'VOID') throw new AppError('This entry is already void', 'ALREADY_VOID', undefined, 409);
+  if (cur.source_type && cur.source_id) {
+    throw new AppError('This yarn entry was made from a weaver or loom entry. Void it there so both sides stay in step.', 'LINKED_ENTRY', undefined, 409);
+  }
   const batch = writeBatch(db);
   batch.update(ref(shopId, 'rawMaterialTx', txId), {
     status: 'VOID',
@@ -1362,6 +1433,8 @@ export async function issueYarnToWeaver(
     notes?: string | null;
   }
 ) {
+  if (!payload.weaver_id) throw new AppError('Weaver is required', 'VALIDATION_ERROR', { weaver_id: 'Required' });
+  if (!payload.material_id) throw new AppError('Choose the yarn / material', 'VALIDATION_ERROR', { material_id: 'Required' });
   if (!(payload.qty_kg > 0)) throw new AppError('Quantity must be > 0', 'VALIDATION_ERROR', { qty_kg: 'Must be > 0' });
   const date = payload.date || todayIST();
   const rate = Math.floor(payload.rate_per_kg_paise ?? 0);
@@ -1418,6 +1491,8 @@ export async function receiveSareesFromWeaver(
     weaver_id: string;
     finished_item_name: string;
     sarees_count: number;
+    /** Total weight of the sarees received: the yarn now inside them (5 kg yarn → ~5 kg sarees). */
+    output_kg?: number;
     wastage_kg?: number;
     leftover_kg?: number;
     material_id?: string | null;
@@ -1426,7 +1501,9 @@ export async function receiveSareesFromWeaver(
     notes?: string | null;
   }
 ) {
+  if (!payload.weaver_id) throw new AppError('Weaver is required', 'VALIDATION_ERROR', { weaver_id: 'Required' });
   if (!(payload.sarees_count > 0)) throw new AppError('Sarees count must be > 0', 'VALIDATION_ERROR', { sarees_count: 'Must be > 0' });
+  if ((payload.leftover_kg ?? 0) > 0 && !payload.material_id) throw new AppError('Choose which yarn the leftover is', 'VALIDATION_ERROR', { material_id: 'Required' });
   const date = payload.date || todayIST();
   const w = cache.weavers().find(x => x.id === payload.weaver_id);
   const wRef = doc(col(shopId, 'weaverTx'));
@@ -1439,6 +1516,7 @@ export async function receiveSareesFromWeaver(
     action_type: 'RECEIVE',
     finished_item_name: payload.finished_item_name.trim(),
     sarees_count: Math.floor(payload.sarees_count),
+    output_kg: Math.max(0, Number(payload.output_kg ?? 0)),
     wastage_kg: payload.wastage_kg ?? 0,
     leftover_kg: payload.leftover_kg ?? 0,
     wage_amount_paise: Math.floor(payload.wage_amount_paise),
@@ -1466,6 +1544,8 @@ export async function receiveSareesFromWeaver(
   if ((payload.leftover_kg ?? 0) > 0 && payload.material_id) {
     batch.set(doc(col(shopId, 'rawMaterialTx')), {
       material_id: payload.material_id,
+      material_name: cache.rawMaterials().find(m => m.id === payload.material_id)?.name ?? 'Yarn',
+      weaver_name: w?.name ?? 'Weaver',
       tx_type: 'RETURN',
       qty_kg: payload.leftover_kg,
       rate_per_kg_paise: 0,
@@ -1486,6 +1566,9 @@ export async function receiveSareesFromWeaver(
 
 export async function voidWeaverTx(shopId: string, txId: string, reason: string) {
   if (!reason?.trim()) throw new AppError('Void reason is required', 'VALIDATION_ERROR', { reason: 'Required' });
+  const cur = cache.weaverTx().find(t => t.id === txId);
+  if (!cur) throw new AppError('Weaver entry not found', 'NOT_FOUND', undefined, 404);
+  if (cur.status === 'VOID') throw new AppError('This entry is already void', 'ALREADY_VOID', undefined, 409);
   const batch = writeBatch(db);
   batch.update(ref(shopId, 'weaverTx', txId), {
     status: 'VOID',
@@ -1495,7 +1578,7 @@ export async function voidWeaverTx(shopId: string, txId: string, reason: string)
   });
   // Also void any linked stockMovements or rawMaterialTx with source_id === txId
   for (const sm of cache.rawStockMovements()) {
-    if (sm.source_id === txId) {
+    if (sm.source_id === txId && sm.status !== 'VOID') {
       batch.update(ref(shopId, 'stockMovements', sm.id), {
         status: 'VOID',
         voided_by: auth.currentUser?.uid ?? null,
@@ -1505,7 +1588,7 @@ export async function voidWeaverTx(shopId: string, txId: string, reason: string)
     }
   }
   for (const rtx of cache.rawMaterialTx()) {
-    if ((rtx as any).source_id === txId) {
+    if (rtx.source_id === txId && rtx.status !== 'VOID') {
       batch.update(ref(shopId, 'rawMaterialTx', rtx.id), {
         status: 'VOID',
         voided_by: auth.currentUser?.uid ?? null,
@@ -1514,7 +1597,7 @@ export async function voidWeaverTx(shopId: string, txId: string, reason: string)
       });
     }
   }
-  audit(batch, shopId, 'weaver_tx', txId, 'VOID', null, { status: 'VOID', void_reason: reason.trim() });
+  audit(batch, shopId, 'weaver_tx', txId, 'VOID', cur, { status: 'VOID', void_reason: reason.trim() });
   await batch.commit();
 }
 
@@ -1608,6 +1691,8 @@ export async function voidPolishingEntry(shopId: string, id: string, reason: str
     throw new AppError('Cannot void: this entry has payments recorded.', 'HAS_PAYMENTS', undefined, 409);
   }
 
+  if (cur.record_status === 'VOID') throw new AppError('This entry is already void', 'ALREADY_VOID', undefined, 409);
+
   const batch = writeBatch(db);
   batch.update(ref(shopId, 'polishing', id), {
     record_status: 'VOID',
@@ -1615,6 +1700,20 @@ export async function voidPolishingEntry(shopId: string, id: string, reason: str
     voided_at: serverTimestamp(),
     void_reason: reason.trim()
   });
+  // Its POLISH_OUT / POLISH_IN stock rows must go too, or Tally keeps the sarees "at polish".
+  for (const sm of cache.rawStockMovements()) {
+    if (sm.status === 'VOID') continue;
+    const linked = sm.source_type === 'POLISH' && sm.source_id === id;
+    // Older rows had no source_id: match the POLISH_OUT made with the same item, date, qty and person.
+    const legacyOut = !sm.source_id && sm.kind === 'POLISH_OUT' && cur.entry_kind !== 'PAYMENT'
+      && sm.item_name === (cur.item_name || 'Silk Saree') && sm.date === cur.sent_date
+      && Number(sm.qty) === -Number(cur.sarees_sent ?? 0) && (sm.party_id ?? null) === (cur.party_id ?? null);
+    if (linked || legacyOut) {
+      batch.update(ref(shopId, 'stockMovements', sm.id), {
+        status: 'VOID', voided_by: auth.currentUser?.uid ?? null, voided_at: serverTimestamp(), void_reason: `Polishing entry voided: ${reason.trim()}`
+      });
+    }
+  }
   audit(batch, shopId, 'polishing', id, 'VOID', cur, { record_status: 'VOID', void_reason: reason.trim() });
   await batch.commit();
 }
@@ -1686,26 +1785,383 @@ export async function mergeStockItems(shopId: string, sourceItemName: string, ta
   return { movementsUpdated, billsUpdated, polishingUpdated };
 }
 
-const REMOVED_STOCK_COLLECTIONS = [
-  'rawMaterials', 'rawMaterialTx', 'weavers', 'ownLooms', 'weaverTx', 'staff', 'staffRecords'
-] as const;
 
-/** Delete all Firestore docs in the removed Raw Materials, Weavers & Looms, and Staff collections. */
-export async function clearRemovedStockData(shopId: string) {
-  for (const name of REMOVED_STOCK_COLLECTIONS) {
-    const snap = await getDocs(col(shopId, name));
-    if (snap.empty) continue;
-    let batch = writeBatch(db);
-    let ops = 0;
-    for (const d of snap.docs) {
-      batch.delete(d.ref);
-      ops++;
-      if (ops >= 400) {
-        await batch.commit();
-        batch = writeBatch(db);
-        ops = 0;
+// ---------------- Own looms: status, rent-out, yarn, output, work, attendance, money ----------------
+
+export interface LoomPayload {
+  loom_no: string;
+  loom_type: LoomType;
+  status?: LoomStatus;
+  operation: LoomOperation;
+  location?: string | null;
+  weaver_id?: string | null;
+  worker_name?: string | null;
+  worker_phone?: string | null;
+  wage_type: LoomWageType;
+  wage_rate_paise: number;
+  wage_gst_bp?: number;
+  std_grams_per_saree?: number;
+  allowed_wastage_bp?: number;
+  default_item_name?: string;
+  lease?: LoomLease | null;
+  notes?: string | null;
+}
+
+function cleanLease(l: LoomLease | null | undefined, operation: LoomOperation): LoomLease | null {
+  if (operation !== 'RENTED_OUT') return null;
+  if (!l) throw new AppError('Enter who the loom is rented to', 'VALIDATION_ERROR', { lessee_name: 'Required' });
+  const fields: Record<string, string> = {};
+  if (!l.lessee_name?.trim()) fields.lessee_name = 'Required';
+  const ph = normalizePhone(l.lessee_phone ?? '');
+  if (!ph) fields.lessee_phone = '10-digit mobile required';
+  requireDate(l.start_date, 'start_date');
+  if (l.end_date && l.end_date < l.start_date) fields.end_date = 'End date is before start date';
+  if (!(l.rent_paise >= 0) || !Number.isInteger(l.rent_paise)) fields.rent_paise = 'Enter a valid rent';
+  if (!Number.isInteger(l.rent_gst_bp) || l.rent_gst_bp < 0 || l.rent_gst_bp > 2800) fields.rent_gst_bp = 'Invalid GST rate';
+  if (!Number.isInteger(l.yarn_gst_bp) || l.yarn_gst_bp < 0 || l.yarn_gst_bp > 2800) fields.yarn_gst_bp = 'Invalid GST rate';
+  let gstin: string | null = null;
+  let stateCode: string | null = l.lessee_state_code ?? null;
+  if (l.lessee_gstin?.trim()) {
+    const v = validateGSTIN(l.lessee_gstin.trim().toUpperCase());
+    if (!v.valid) fields.lessee_gstin = v.error ?? 'Invalid GSTIN';
+    else { gstin = l.lessee_gstin.trim().toUpperCase(); stateCode = gstin.slice(0, 2); }
+  }
+  if (Object.keys(fields).length) throw new AppError('Please correct the rent-out details', 'VALIDATION_ERROR', fields);
+  return {
+    lessee_name: l.lessee_name.trim(),
+    lessee_phone: ph!,
+    lessee_gstin: gstin,
+    lessee_state_code: stateCode,
+    start_date: l.start_date,
+    end_date: l.end_date || null,
+    rent_paise: l.rent_paise,
+    rent_period: l.rent_period,
+    rent_gst_bp: l.rent_gst_bp,
+    rent_gst_inclusive: Boolean(l.rent_gst_inclusive),
+    yarn_supply: l.yarn_supply,
+    yarn_gst_bp: l.yarn_gst_bp,
+    wages_paid_by: l.wages_paid_by,
+    output_owner: l.output_owner
+  };
+}
+
+function cleanLoom(p: LoomPayload) {
+  const fields: Record<string, string> = {};
+  if (!p.loom_no?.trim()) fields.loom_no = 'Loom number is required';
+  if (!(p.wage_rate_paise >= 0) || !Number.isInteger(p.wage_rate_paise)) fields.wage_rate_paise = 'Enter a valid wage';
+  const gst = Math.floor(p.wage_gst_bp ?? 0);
+  if (gst < 0 || gst > 2800) fields.wage_gst_bp = 'Invalid GST rate';
+  const allowed = Math.floor(p.allowed_wastage_bp ?? LOOM_DEFAULT_ALLOWED_WASTAGE_BP);
+  if (allowed < 0 || allowed > 5000) fields.allowed_wastage_bp = 'Allowed difference must be 0–50%';
+  if (Object.keys(fields).length) throw new AppError('Please correct the highlighted fields', 'VALIDATION_ERROR', fields);
+  const weaver = p.weaver_id ? cache.weavers().find(w => w.id === p.weaver_id) : null;
+  return {
+    loom_no: p.loom_no.trim(),
+    loom_type: p.loom_type === 'POWERLOOM' ? 'POWERLOOM' : 'HANDLOOM',
+    operation: p.operation === 'RENTED_OUT' ? 'RENTED_OUT' : 'IN_HOUSE',
+    location: p.location?.trim() || null,
+    weaver_id: weaver?.id ?? null,
+    worker_name: (p.worker_name?.trim() || weaver?.name) ?? null,
+    worker_phone: (p.worker_phone ? normalizePhone(p.worker_phone) : null) ?? weaver?.phone ?? null,
+    wage_type: p.wage_type,
+    wage_rate_paise: p.wage_rate_paise,
+    wage_gst_bp: gst,
+    std_grams_per_saree: Math.max(0, Math.round(p.std_grams_per_saree ?? 0)),
+    allowed_wastage_bp: allowed,
+    default_item_name: p.default_item_name?.trim() || 'Silk Saree',
+    lease: cleanLease(p.lease, p.operation),
+    notes: p.notes?.trim() || null
+  };
+}
+
+/** Keep the legacy own-loom register counts in step with the individual looms. */
+function syncOwnLoomCounts(batch: ReturnType<typeof writeBatch>, shopId: string, looms: Array<{ loom_type: LoomType; status: LoomStatus }>) {
+  batch.set(ref(shopId, 'ownLooms', 'current'), { ...loomStatusCounts(looms), source: 'LOOMS', updated_at: serverTimestamp() }, { merge: true });
+}
+
+export async function createLoom(shopId: string, payload: LoomPayload) {
+  const data = cleanLoom(payload);
+  if (cache.looms().some(l => l.loom_no.toLowerCase() === data.loom_no.toLowerCase())) {
+    throw new AppError(`Loom ${data.loom_no} already exists`, 'DUPLICATE_LOOM', { loom_no: 'Already used' }, 409);
+  }
+  const status: LoomStatus = payload.status ?? 'IDLE';
+  const r = doc(col(shopId, 'looms'));
+  const batch = writeBatch(db);
+  batch.set(r, { ...data, status, status_since: todayIST(), created_by: auth.currentUser?.uid ?? null, created_at: serverTimestamp(), updated_at: serverTimestamp() });
+  syncOwnLoomCounts(batch, shopId, [...cache.looms(), { loom_type: data.loom_type as LoomType, status }]);
+  audit(batch, shopId, 'loom', r.id, 'CREATE', null, { loom_no: data.loom_no, operation: data.operation });
+  await batch.commit();
+  return r.id;
+}
+
+export async function updateLoom(shopId: string, loomId: string, payload: LoomPayload) {
+  const cur = cache.looms().find(l => l.id === loomId);
+  if (!cur) throw new AppError('Loom not found', 'NOT_FOUND', undefined, 404);
+  const data = cleanLoom(payload);
+  if (cache.looms().some(l => l.id !== loomId && l.loom_no.toLowerCase() === data.loom_no.toLowerCase())) {
+    throw new AppError(`Loom ${data.loom_no} already exists`, 'DUPLICATE_LOOM', { loom_no: 'Already used' }, 409);
+  }
+  const batch = writeBatch(db);
+  batch.update(ref(shopId, 'looms', loomId), { ...data, updated_at: serverTimestamp() });
+  syncOwnLoomCounts(batch, shopId, cache.looms().map(l => (l.id === loomId ? { ...l, loom_type: data.loom_type as LoomType } : l)));
+  audit(batch, shopId, 'loom', loomId, 'EDIT', cur, data);
+  await batch.commit();
+}
+
+/** Change Working / Idle / Under repair. Logged so the loom keeps a status history. */
+export async function setLoomStatus(shopId: string, loomId: string, status: LoomStatus, payload: { date?: string; reason?: string | null } = {}) {
+  const cur = cache.looms().find(l => l.id === loomId);
+  if (!cur) throw new AppError('Loom not found', 'NOT_FOUND', undefined, 404);
+  if (cur.status === status) return;
+  if (status === 'REPAIR' && !payload.reason?.trim()) {
+    throw new AppError('Say what is wrong with the loom', 'VALIDATION_ERROR', { reason: 'Required for repair' });
+  }
+  const date = payload.date || todayIST();
+  requireDate(date, 'date');
+  const batch = writeBatch(db);
+  batch.update(ref(shopId, 'looms', loomId), { status, status_since: date, updated_at: serverTimestamp() });
+  const logRef = doc(col(shopId, 'loomLogs'));
+  batch.set(logRef, {
+    loom_id: loomId, loom_no: cur.loom_no, kind: 'STATUS', date, status: 'ACTIVE',
+    from_status: cur.status, to_status: status, reason: payload.reason?.trim() || null,
+    created_by: auth.currentUser?.uid ?? null, created_at: serverTimestamp()
+  });
+  syncOwnLoomCounts(batch, shopId, cache.looms().map(l => (l.id === loomId ? { ...l, status } : l)));
+  audit(batch, shopId, 'loom', loomId, 'STATUS', { status: cur.status }, { status });
+  await batch.commit();
+}
+
+/** Remove a loom from the list. Its history is kept (soft delete) so past wages, rent and yarn stay correct. */
+export async function retireLoom(shopId: string, loomId: string, reason: string) {
+  const cur = cache.looms().find(l => l.id === loomId);
+  if (!cur) throw new AppError('Loom not found', 'NOT_FOUND', undefined, 404);
+  if (!reason?.trim()) throw new AppError('Reason is required', 'VALIDATION_ERROR', { reason: 'Required' });
+  const batch = writeBatch(db);
+  batch.update(ref(shopId, 'looms', loomId), { deleted_at: serverTimestamp(), deleted_reason: reason.trim(), updated_at: serverTimestamp() });
+  syncOwnLoomCounts(batch, shopId, cache.looms().filter(l => l.id !== loomId));
+  audit(batch, shopId, 'loom', loomId, 'DELETE', cur, { reason: reason.trim() });
+  await batch.commit();
+}
+
+export interface LoomLogPayload {
+  loom_id: string;
+  kind: Exclude<LoomLogKind, 'STATUS'>;
+  date?: string;
+  worker_name?: string | null;
+  attendance?: LoomAttendance;
+  hours?: number | null;
+  meters?: number | null;
+  design?: string | null;
+  material_id?: string | null;
+  grams?: number;
+  rate_per_kg_paise?: number;
+  item_name?: string | null;
+  hsn_code?: string | null;
+  sarees?: number;
+  output_grams?: number;
+  wastage_grams?: number;
+  amount_paise?: number;
+  gst_bp?: number;
+  gst_inclusive?: boolean;
+  payment_mode?: 'CASH' | 'CHEQUE' | 'NEFT' | 'UPI';
+  period_label?: string | null;
+  rent_units?: number;
+  expense_type?: 'REPAIR' | 'SPARES' | 'POWER' | 'OTHER';
+  notes?: string | null;
+}
+
+/**
+ * One loom entry. Side effects in the same batch:
+ * - YARN_ISSUE from shop stock → rawMaterialTx ISSUE_WEAVER (yarn leaves shop stock)
+ * - YARN_RETURN to shop stock  → rawMaterialTx RETURN
+ * - OUTPUT owned by the shop   → stockMovements PRODUCTION (sarees enter finished stock)
+ * All linked rows carry source_id = the log id, so voiding the log voids them.
+ */
+export async function addLoomLog(shop: Shop, p: LoomLogPayload) {
+  const shopId = shop.id;
+  const loom = cache.looms().find(l => l.id === p.loom_id);
+  if (!loom) throw new AppError('Loom not found', 'NOT_FOUND', undefined, 404);
+  const date = p.date || todayIST();
+  requireDate(date, 'date');
+  if (date > todayIST()) throw new AppError('Date cannot be in the future', 'VALIDATION_ERROR', { date: 'Future date' });
+  const lease = loom.operation === 'RENTED_OUT' ? loom.lease ?? null : null;
+  const intra = !lease?.lessee_state_code || lease.lessee_state_code === shop.state_code;
+  const logRef = doc(col(shopId, 'loomLogs'));
+  const batch = writeBatch(db);
+  const data: Record<string, unknown> = {
+    loom_id: loom.id, loom_no: loom.loom_no, kind: p.kind, date, status: 'ACTIVE',
+    worker_name: p.worker_name?.trim() || loom.worker_name || null,
+    notes: p.notes?.trim() || null,
+    created_by: auth.currentUser?.uid ?? null, created_at: serverTimestamp()
+  };
+  const money = (field = 'amount_paise') => {
+    const a = Math.round(p.amount_paise ?? 0);
+    if (!(a > 0)) throw new AppError('Amount must be greater than zero', 'VALIDATION_ERROR', { [field]: 'Must be > 0' });
+    return a;
+  };
+
+  switch (p.kind) {
+    case 'ATTENDANCE': {
+      if (!p.attendance) throw new AppError('Choose Present, Half day or Absent', 'VALIDATION_ERROR', { attendance: 'Required' });
+      if (!data.worker_name) throw new AppError('Enter the worker name', 'VALIDATION_ERROR', { worker_name: 'Required' });
+      data.attendance = p.attendance;
+      break;
+    }
+    case 'WORK': {
+      const sarees = Math.max(0, Math.floor(p.sarees ?? 0));
+      const meters = Math.max(0, Number(p.meters ?? 0));
+      const hours = Math.max(0, Number(p.hours ?? 0));
+      if (!sarees && !meters && !hours && !p.design?.trim() && !p.notes?.trim()) {
+        throw new AppError('Enter what was done: hours, metres, sarees or a note', 'VALIDATION_ERROR', { sarees: 'Required' });
+      }
+      Object.assign(data, { sarees, meters, hours, design: p.design?.trim() || null });
+      break;
+    }
+    case 'YARN_ISSUE': {
+      const grams = Math.round(p.grams ?? 0);
+      if (!(grams > 0)) throw new AppError('Enter the yarn weight', 'VALIDATION_ERROR', { grams: 'Must be > 0' });
+      const fromShop = !lease || lease.yarn_supply !== 'LESSEE';
+      const mat = p.material_id ? cache.rawMaterials().find(m => m.id === p.material_id) : null;
+      if (fromShop && !mat) throw new AppError('Choose the yarn from your raw material stock', 'VALIDATION_ERROR', { material_id: 'Required' });
+      const rate = Math.max(0, Math.round(p.rate_per_kg_paise ?? mat?.unit_price_paise ?? 0));
+      Object.assign(data, { material_id: mat?.id ?? null, material_name: mat?.name ?? (p.item_name?.trim() || 'Yarn'), grams, rate_per_kg_paise: rate, from_shop_stock: fromShop });
+      if (lease?.yarn_supply === 'SHOP_CHARGED') {
+        const value = Math.round((grams * rate) / 1000);
+        const g = splitGst(value, lease.yarn_gst_bp, false, intra);
+        Object.assign(data, { charged_to_lessee: true, amount_paise: g.total_paise, taxable_paise: g.taxable_paise, cgst_paise: g.cgst_paise, sgst_paise: g.sgst_paise, igst_paise: g.igst_paise, gst_bp: lease.yarn_gst_bp });
+      }
+      if (fromShop && mat) {
+        batch.set(doc(col(shopId, 'rawMaterialTx')), {
+          material_id: mat.id, material_name: mat.name, tx_type: 'ISSUE_WEAVER',
+          qty_kg: grams / 1000, rate_per_kg_paise: rate, total_amount_paise: Math.round((grams * rate) / 1000),
+          loom_id: loom.id, weaver_name: `Loom ${loom.loom_no}${data.worker_name ? ` · ${data.worker_name}` : ''}`,
+          date, notes: p.notes?.trim() || null, status: 'ACTIVE', source_type: 'LOOM_ISSUE', source_id: logRef.id,
+          created_by: auth.currentUser?.uid ?? null, created_at: serverTimestamp()
+        });
+      }
+      break;
+    }
+    case 'YARN_RETURN': {
+      const grams = Math.round(p.grams ?? 0);
+      if (!(grams > 0)) throw new AppError('Enter the yarn weight', 'VALIDATION_ERROR', { grams: 'Must be > 0' });
+      const mat = p.material_id ? cache.rawMaterials().find(m => m.id === p.material_id) : null;
+      Object.assign(data, { material_id: mat?.id ?? null, material_name: mat?.name ?? 'Yarn', grams });
+      if (mat) {
+        batch.set(doc(col(shopId, 'rawMaterialTx')), {
+          material_id: mat.id, material_name: mat.name, tx_type: 'RETURN', qty_kg: grams / 1000,
+          rate_per_kg_paise: 0, total_amount_paise: 0, loom_id: loom.id, weaver_name: `Loom ${loom.loom_no}`,
+          date, notes: p.notes?.trim() || null, status: 'ACTIVE', source_type: 'LOOM_RETURN', source_id: logRef.id,
+          created_by: auth.currentUser?.uid ?? null, created_at: serverTimestamp()
+        });
+      }
+      break;
+    }
+    case 'OUTPUT': {
+      const sarees = Math.floor(p.sarees ?? 0);
+      if (!(sarees > 0)) throw new AppError('Enter how many sarees came off the loom', 'VALIDATION_ERROR', { sarees: 'Must be > 0' });
+      const outputG = Math.max(0, Math.round(p.output_grams ?? 0));
+      const wastageG = Math.max(0, Math.round(p.wastage_grams ?? 0));
+      const itemName = p.item_name?.trim() || loom.default_item_name || 'Silk Saree';
+      const toShop = !lease || lease.output_owner === 'SHOP';
+      Object.assign(data, { sarees, output_grams: outputG, wastage_grams: wastageG, item_name: itemName, hsn_code: p.hsn_code?.trim() || null, to_shop_stock: toShop });
+      if (toShop) {
+        batch.set(doc(col(shopId, 'stockMovements')), {
+          item_name: itemName, hsn_code: p.hsn_code?.trim() || null, movement_type: 'PRODUCTION', kind: 'PRODUCTION',
+          qty: sarees, date, party_id: null, source_type: 'LOOM_OUTPUT', source_id: logRef.id, status: 'ACTIVE',
+          notes: `Loom ${loom.loom_no}${data.worker_name ? ` · ${data.worker_name}` : ''}`, created_at: serverTimestamp()
+        });
+      }
+      break;
+    }
+    case 'WAGE_PAYMENT': {
+      if (lease?.wages_paid_by === 'LESSEE') throw new AppError('The lessee pays wages for this loom', 'VALIDATION_ERROR', { amount_paise: 'Not paid by shop' });
+      Object.assign(data, { amount_paise: money(), payment_mode: p.payment_mode || 'CASH' });
+      break;
+    }
+    case 'RENT_CHARGE': {
+      if (!lease) throw new AppError('This loom is not rented out', 'VALIDATION_ERROR');
+      const units = lease.rent_period === 'MONTHLY' ? 1 : Math.max(0, Number(p.rent_units ?? 0));
+      if (!(units > 0)) throw new AppError(lease.rent_period === 'DAILY' ? 'Enter the number of days' : 'Enter the number of sarees', 'VALIDATION_ERROR', { rent_units: 'Must be > 0' });
+      if (lease.rent_period === 'MONTHLY') {
+        if (!/^\d{4}-\d{2}$/.test(p.period_label ?? '')) throw new AppError('Choose the month', 'VALIDATION_ERROR', { period_label: 'Required' });
+        const dup = cache.loomLogs().some(l => l.loom_id === loom.id && l.kind === 'RENT_CHARGE' && l.status === 'ACTIVE' && l.period_label === p.period_label);
+        if (dup) throw new AppError(`Rent for ${p.period_label} is already charged`, 'DUPLICATE_RENT', { period_label: 'Already charged' }, 409);
+      }
+      const g = computeRentCharge(lease, units, intra);
+      if (!(g.total_paise > 0)) throw new AppError('Rent amount is zero. Set the rent on the loom first.', 'VALIDATION_ERROR');
+      Object.assign(data, {
+        worker_name: lease.lessee_name, period_label: p.period_label || null, rent_units: units,
+        amount_paise: g.total_paise, taxable_paise: g.taxable_paise, cgst_paise: g.cgst_paise, sgst_paise: g.sgst_paise, igst_paise: g.igst_paise,
+        gst_bp: lease.rent_gst_bp, gst_inclusive: lease.rent_gst_inclusive
+      });
+      break;
+    }
+    case 'RENT_RECEIPT': {
+      if (!lease) throw new AppError('This loom is not rented out', 'VALIDATION_ERROR');
+      Object.assign(data, { worker_name: lease.lessee_name, amount_paise: money(), payment_mode: p.payment_mode || 'CASH' });
+      break;
+    }
+    case 'EXPENSE': {
+      const amt = money();
+      const g = splitGst(amt, Math.max(0, Math.floor(p.gst_bp ?? 0)), p.gst_inclusive ?? true, true);
+      Object.assign(data, {
+        expense_type: p.expense_type || 'REPAIR', payment_mode: p.payment_mode || 'CASH',
+        amount_paise: g.total_paise, taxable_paise: g.taxable_paise, cgst_paise: g.cgst_paise, sgst_paise: g.sgst_paise, igst_paise: g.igst_paise,
+        gst_bp: Math.max(0, Math.floor(p.gst_bp ?? 0))
+      });
+      break;
+    }
+    default:
+      throw new AppError('Unknown loom entry', 'VALIDATION_ERROR');
+  }
+
+  batch.set(logRef, data);
+  audit(batch, shopId, 'loom_log', logRef.id, 'CREATE', null, { kind: p.kind, loom_no: loom.loom_no, amount_paise: data.amount_paise ?? null, grams: data.grams ?? null, sarees: data.sarees ?? null });
+  await batch.commit();
+  return logRef.id;
+}
+
+/** Mark attendance for several looms' workers in one go (e.g. every morning). */
+export async function markLoomAttendance(shopId: string, date: string, marks: Array<{ loom_id: string; worker_name: string; attendance: LoomAttendance }>) {
+  requireDate(date, 'date');
+  if (date > todayIST()) throw new AppError('Date cannot be in the future', 'VALIDATION_ERROR', { date: 'Future date' });
+  const valid = marks.filter(m => m.worker_name?.trim());
+  if (!valid.length) throw new AppError('No workers to mark', 'VALIDATION_ERROR');
+  const batch = writeBatch(db);
+  for (const m of valid) {
+    const loom = cache.looms().find(l => l.id === m.loom_id);
+    if (!loom) continue;
+    // Replace an earlier mark for the same worker and day instead of adding a second one.
+    for (const old of cache.loomLogs()) {
+      if (old.kind === 'ATTENDANCE' && old.status === 'ACTIVE' && old.loom_id === m.loom_id && old.date === date
+        && (old.worker_name ?? '').trim().toLowerCase() === m.worker_name.trim().toLowerCase()) {
+        batch.update(ref(shopId, 'loomLogs', old.id), { status: 'VOID', void_reason: 'Re-marked', voided_at: serverTimestamp(), voided_by: auth.currentUser?.uid ?? null });
       }
     }
-    if (ops > 0) await batch.commit();
+    batch.set(doc(col(shopId, 'loomLogs')), {
+      loom_id: loom.id, loom_no: loom.loom_no, kind: 'ATTENDANCE', date, status: 'ACTIVE',
+      worker_name: m.worker_name.trim(), attendance: m.attendance,
+      created_by: auth.currentUser?.uid ?? null, created_at: serverTimestamp()
+    });
   }
+  await batch.commit();
+}
+
+export async function voidLoomLog(shopId: string, logId: string, reason: string) {
+  if (!reason?.trim()) throw new AppError('Void reason is required', 'VALIDATION_ERROR', { reason: 'Required' });
+  const cur = cache.loomLogs().find(l => l.id === logId);
+  if (!cur) throw new AppError('Loom entry not found', 'NOT_FOUND', undefined, 404);
+  if (cur.status === 'VOID') throw new AppError('This entry is already void', 'ALREADY_VOID', undefined, 409);
+  if (cur.kind === 'STATUS') throw new AppError('Status history cannot be voided. Change the status again instead.', 'VALIDATION_ERROR');
+  const stamp = { status: 'VOID', voided_by: auth.currentUser?.uid ?? null, voided_at: serverTimestamp(), void_reason: reason.trim() };
+  const batch = writeBatch(db);
+  batch.update(ref(shopId, 'loomLogs', logId), stamp);
+  for (const t of cache.rawMaterialTx()) {
+    if (t.source_id === logId && t.status !== 'VOID') batch.update(ref(shopId, 'rawMaterialTx', t.id), stamp);
+  }
+  for (const sm of cache.rawStockMovements()) {
+    if (sm.source_id === logId && sm.status !== 'VOID') batch.update(ref(shopId, 'stockMovements', sm.id), stamp);
+  }
+  audit(batch, shopId, 'loom_log', logId, 'VOID', cur, { void_reason: reason.trim() });
+  await batch.commit();
 }

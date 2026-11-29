@@ -297,7 +297,31 @@ service cloud.firestore {
         allow read, write: if approvedOwner(shopId);
       }
       match /looms/{id} {
-        allow read, write: if approvedOwner(shopId);
+        allow read: if approvedOwner(shopId);
+        allow create, update: if approvedOwner(shopId)
+          && request.resource.data.loom_no is string && request.resource.data.loom_no.size() > 0
+          && request.resource.data.loom_type in ['HANDLOOM', 'POWERLOOM']
+          && request.resource.data.status in ['WORKING', 'IDLE', 'REPAIR']
+          && request.resource.data.operation in ['IN_HOUSE', 'RENTED_OUT'];
+        allow delete: if false; // soft delete via deleted_at keeps wage / rent / yarn history
+      }
+      // Loom work log, attendance, yarn in/out, output, wages, rent, expenses.
+      // Entries are never deleted or edited; they can only be voided with a reason.
+      match /loomLogs/{id} {
+        allow read: if approvedOwner(shopId);
+        allow create: if approvedOwner(shopId)
+          && request.resource.data.loom_id is string
+          && request.resource.data.kind in ['STATUS', 'ATTENDANCE', 'WORK', 'YARN_ISSUE', 'YARN_RETURN', 'OUTPUT',
+                                            'WAGE_PAYMENT', 'RENT_CHARGE', 'RENT_RECEIPT', 'EXPENSE']
+          && request.resource.data.status == 'ACTIVE'
+          && request.resource.data.date is string;
+        allow update: if approvedOwner(shopId)
+          && resource.data.status == 'ACTIVE'
+          && request.resource.data.status == 'VOID'
+          && request.resource.data.void_reason is string && request.resource.data.void_reason.size() > 0
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'void_reason', 'voided_at', 'voided_by']);
+        allow delete: if false;
       }
       match /weaverPayments/{id} {
         allow read, write: if approvedOwner(shopId);

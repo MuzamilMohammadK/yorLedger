@@ -1,43 +1,33 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Boxes, Package, Sparkles, RefreshCw } from 'lucide-react';
+import { Boxes, Package, Scale, Scissors, Factory, Users, Sparkles, BarChart3, RefreshCw } from 'lucide-react';
+import { OwnLoomRegister, loomStatusCounts } from '@yorbalance/shared';
 import { useLive } from '../lib/useLiveData';
 import { api } from '../lib/api';
 import { todayIST } from '../lib/data/util';
-import { useAuth } from '../context/AuthContext';
 import { StockTallyView } from '../components/stock/StockTallyView';
+import { RawMaterialsView } from '../components/stock/RawMaterialsView';
+import { WeaversLoomsView } from '../components/stock/WeaversLoomsView';
+import { LoomsView } from '../components/stock/LoomsView';
+import { StaffView } from '../components/stock/StaffView';
 import { PolishingView } from '../components/stock/PolishingView';
+import { StockAnalyticsView } from '../components/stock/StockAnalyticsView';
 import { TallySection } from '../components/tally/TallySection';
 
-type Tab = 'hsn_tally' | 'tally' | 'polishing';
+type Tab = 'hsn_tally' | 'tally' | 'materials' | 'weavers' | 'looms' | 'staff' | 'polishing' | 'analytics';
+const TABS: Tab[] = ['hsn_tally', 'tally', 'materials', 'weavers', 'looms', 'staff', 'polishing', 'analytics'];
 
 export const StockPage: React.FC = () => {
-  const { shop } = useAuth();
   const [params, setParams] = useSearchParams();
   const rawTab = params.get('tab');
-  const tab: Tab =
-    rawTab === 'tally' ? 'tally' :
-    rawTab === 'polishing' ? 'polishing' :
-    'hsn_tally';
+  const tab: Tab = TABS.includes(rawTab as Tab) ? (rawTab as Tab) : 'hsn_tally';
   const setTab = (t: Tab) => setParams(t === 'hsn_tally' ? {} : { tab: t });
 
   useEffect(() => {
-    if (rawTab && rawTab !== 'tally' && rawTab !== 'polishing') {
-      setParams({}, { replace: true });
-    }
+    if (rawTab && !TABS.includes(rawTab as Tab)) setParams({}, { replace: true });
   }, [rawTab, setParams]);
 
-  // Clear removed collections from Firestore once per shop
-  useEffect(() => {
-    if (!shop?.id) return;
-    const key = `yorledger_cleared_removed_stock_${shop.id}`;
-    if (localStorage.getItem(key)) return;
-    api.clearRemovedStockData()
-      .then(() => localStorage.setItem(key, '1'))
-      .catch(() => { /* retry next visit */ });
-  }, [shop?.id]);
-
-  // Polish date filter state
+  // Polishing, analysis and loom work use one date range (this month by default).
   const now = new Date();
   const firstOfMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
   const [dateFilter, setDateFilter] = useState({ from: firstOfMonth, to: todayIST() });
@@ -46,17 +36,41 @@ export const StockPage: React.FC = () => {
   const reload = () => setTick(t => t + 1);
 
   const { data: tallyData } = useLive(() => api.getStockTally(), [tick]);
+  const { data: rawMaterialsData } = useLive(() => api.getRawMaterials(), [tick]);
+  const { data: weaversData } = useLive(() => api.getWeavers(), [tick]);
+  const { data: ownLoomsData } = useLive(() => api.getOwnLooms(), [tick]);
+  const { data: loomsData } = useLive(() => api.getLooms(dateFilter), [dateFilter.from, dateFilter.to, tick]);
+  const { data: staffData } = useLive(() => api.getStaff(), [tick]);
   const { data: polishingData } = useLive(
     () => api.getPolishing(dateFilter),
     [dateFilter.from, dateFilter.to, tick]
   );
+  const { data: analysisData } = useLive(
+    () => api.getStockProductionAnalysis(dateFilter),
+    [dateFilter.from, dateFilter.to, tick]
+  );
 
   const tally = tallyData ?? [];
+  const rawMaterials = rawMaterialsData ?? [];
+  const weavers = weaversData ?? [];
+  const looms = loomsData ?? [];
+  const staff = staffData ?? [];
+
+  // When individual looms exist they are the source of the own-loom register counts.
+  const ownLooms: OwnLoomRegister | null = useMemo(() => {
+    if (!looms.length) return ownLoomsData ?? null;
+    return { id: 'looms', shop_id: '', updated_at: new Date().toISOString(), ...loomStatusCounts(looms.map(r => r.loom)) };
+  }, [looms, ownLoomsData]);
 
   const tabs: Array<{ id: Tab; label: string; icon: typeof Package; count?: number }> = [
     { id: 'hsn_tally', label: 'Tally & HSN', icon: Boxes },
     { id: 'tally', label: 'Finished Stock', icon: Package, count: tally.length },
-    { id: 'polishing', label: 'Polishing', icon: Sparkles, count: polishingData?.totals.pending_sarees }
+    { id: 'materials', label: 'Raw Materials', icon: Scale, count: rawMaterials.length },
+    { id: 'weavers', label: 'Weavers', icon: Scissors, count: weavers.length },
+    { id: 'looms', label: 'Own Looms', icon: Factory, count: looms.length },
+    { id: 'staff', label: 'Staff & Attendance', icon: Users, count: staff.length },
+    { id: 'polishing', label: 'Polishing', icon: Sparkles, count: polishingData?.totals.pending_sarees },
+    { id: 'analytics', label: 'Stock Analysis', icon: BarChart3 }
   ];
 
   return (
@@ -70,7 +84,7 @@ export const StockPage: React.FC = () => {
             <div>
               <h1 className="text-2xl font-black text-slate-900 tracking-tight">Stock &amp; Production</h1>
               <p className="text-xs font-semibold text-slate-500">
-                Tally &amp; HSN balance, finished saree stock, and polishing
+                Tally &amp; HSN, finished sarees, yarn, weavers, own looms, staff and polishing
               </p>
             </div>
           </div>
@@ -85,13 +99,15 @@ export const StockPage: React.FC = () => {
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 p-1.5 bg-slate-200/70 rounded-2xl overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 p-1.5 bg-slate-200/70 rounded-2xl overflow-x-auto no-scrollbar" role="tablist">
           {tabs.map(t => {
             const Icon = t.icon;
             const isActive = tab === t.id;
             return (
               <button
                 key={t.id}
+                role="tab"
+                aria-selected={isActive}
                 onClick={() => setTab(t.id)}
                 className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
                   isActive
@@ -123,6 +139,40 @@ export const StockPage: React.FC = () => {
           <StockTallyView items={tally} onRefresh={reload} />
         )}
 
+        {tab === 'materials' && (
+          <RawMaterialsView
+            materials={rawMaterials}
+            weavers={weavers.map(w => w.weaver)}
+            onRefresh={reload}
+          />
+        )}
+
+        {tab === 'weavers' && (
+          <WeaversLoomsView
+            weavers={weavers}
+            ownLooms={ownLooms}
+            rawMaterials={rawMaterials}
+            onRefresh={reload}
+            individualLooms={looms.length}
+            onOpenLooms={() => setTab('looms')}
+          />
+        )}
+
+        {tab === 'looms' && (
+          <LoomsView
+            looms={looms}
+            weavers={weavers.map(w => w.weaver)}
+            rawMaterials={rawMaterials}
+            range={dateFilter}
+            onRangeChange={setDateFilter}
+            onRefresh={reload}
+          />
+        )}
+
+        {tab === 'staff' && (
+          <StaffView staff={staff} onRefresh={reload} />
+        )}
+
         {tab === 'polishing' && (
           <PolishingView
             data={
@@ -141,6 +191,25 @@ export const StockPage: React.FC = () => {
             filter={dateFilter}
             onFilterChange={setDateFilter}
             onRefresh={reload}
+          />
+        )}
+
+        {tab === 'analytics' && (
+          <StockAnalyticsView
+            analysis={
+              analysisData ?? {
+                stock_value_paise: 0,
+                sarees_in_stock: 0,
+                sarees_with_weavers: 0,
+                sarees_at_polishing: 0,
+                raw_material_balance_kg: 0,
+                monthly_comparison: [],
+                polishing_cost_by_person: [],
+                raw_material_by_weaver: []
+              }
+            }
+            filter={dateFilter}
+            onFilterChange={setDateFilter}
           />
         )}
       </div>
