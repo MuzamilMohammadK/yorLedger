@@ -206,8 +206,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = () =>
     withLoading(async () => {
-      await signOut(auth);
+      // Unsubscribe all active Firestore listeners before clearing auth so they do not
+      // fire permission-denied errors on sign-out.
+      setActiveShop(null);
       clear();
+      await signOut(auth);
     });
 
   return (

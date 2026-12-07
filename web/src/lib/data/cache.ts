@@ -43,6 +43,8 @@ class ShopCache {
   private readyRejecters: Array<(e: unknown) => void> = [];
   private listeners = new Set<() => void>();
   private loggedErrors = new Set<string>();
+  private retriedCols = new Set<string>();
+  private retryTimers: ReturnType<typeof setTimeout>[] = [];
   private memo: {
     tx?: Transaction[];
     parties?: Party[];
@@ -56,54 +58,70 @@ class ShopCache {
 
   /** Start (or switch) the live subscription for a shop. Idempotent. */
   start(shopId: string) {
+    if (!auth.currentUser || !shopId) return;
     if (this.shopId === shopId) return;
     this.stop();
     this.shopId = shopId;
     for (const col of COLLECTIONS) {
-      const unsub = onSnapshot(
-        collection(db, 'shops', shopId, col),
-        snap => {
-          const m = this.raw[col];
-          snap.docChanges().forEach(ch => {
-            if (ch.type === 'removed') m.delete(ch.doc.id);
-            else m.set(ch.doc.id, { id: ch.doc.id, ...ch.doc.data({ serverTimestamps: 'estimate' }) });
-          });
-          this.memo = {};
+      this.subscribeCol(shopId, col);
+    }
+  }
+
+  private subscribeCol(shopId: string, col: Col) {
+    const unsub = onSnapshot(
+      collection(db, 'shops', shopId, col),
+      snap => {
+        const m = this.raw[col];
+        snap.docChanges().forEach(ch => {
+          if (ch.type === 'removed') m.delete(ch.doc.id);
+          else m.set(ch.doc.id, { id: ch.doc.id, ...ch.doc.data({ serverTimestamps: 'estimate' }) });
+        });
+        this.memo = {};
+        this.loaded.add(col);
+        if (this.loaded.size === COLLECTIONS.length) {
+          this.readyResolvers.splice(0).forEach(r => r());
+          this.readyRejecters = [];
+        }
+        this.listeners.forEach(l => l());
+      },
+      err => {
+        if (err?.code === 'permission-denied' && !auth.currentUser) return;
+        const errKey = `${shopId}:${col}`;
+        if (err?.code === 'permission-denied' && !this.retriedCols.has(errKey) && this.shopId === shopId) {
+          this.retriedCols.add(errKey);
+          const timer = setTimeout(() => {
+            if (this.shopId === shopId && auth.currentUser) this.subscribeCol(shopId, col);
+          }, 600);
+          this.retryTimers.push(timer);
+          return;
+        }
+        if (!this.loggedErrors.has(errKey)) {
+          this.loggedErrors.add(errKey);
+          console.error(`Live sync failed for ${col}:`, { path: `shops/${shopId}/${col}`, operation: 'onSnapshot', uid: auth.currentUser?.uid ?? null }, err);
+        }
+        if (NON_BLOCKING.has(col)) {
           this.loaded.add(col);
           if (this.loaded.size === COLLECTIONS.length) {
             this.readyResolvers.splice(0).forEach(r => r());
             this.readyRejecters = [];
           }
           this.listeners.forEach(l => l());
-        },
-        err => {
-          const errKey = `${shopId}:${col}`;
-          if (!this.loggedErrors.has(errKey)) {
-            this.loggedErrors.add(errKey);
-            console.error(`Live sync failed for ${col}:`, { path: `shops/${shopId}/${col}`, operation: 'onSnapshot', uid: auth.currentUser?.uid ?? null }, err);
-          }
-          if (NON_BLOCKING.has(col)) {
-            this.loaded.add(col);
-            if (this.loaded.size === COLLECTIONS.length) {
-              this.readyResolvers.splice(0).forEach(r => r());
-              this.readyRejecters = [];
-            }
-            this.listeners.forEach(l => l());
-            return;
-          }
-          this.readyRejecters.splice(0).forEach(r => r(err));
-          this.readyResolvers = [];
+          return;
         }
-      );
-      this.unsubs.push(unsub);
-    }
+        this.readyRejecters.splice(0).forEach(r => r(err));
+        this.readyResolvers = [];
+      }
+    );
+    this.unsubs.push(unsub);
   }
 
   stop() {
+    this.retryTimers.splice(0).forEach(t => clearTimeout(t));
     this.unsubs.splice(0).forEach(u => u());
     this.shopId = null;
     this.loaded.clear();
     this.loggedErrors.clear();
+    this.retriedCols.clear();
     for (const col of COLLECTIONS) this.raw[col].clear();
     this.memo = {};
   }

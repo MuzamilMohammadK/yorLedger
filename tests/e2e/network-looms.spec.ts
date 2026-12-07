@@ -7,7 +7,7 @@ import { test, expect, Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { calculateGstinChecksum } from '../../shared/dist/index.js';
-import { assertEmulatorsReady, clearEmulators, createAdmin, loginAsOwner, seedApprovedShop } from './helpers.js';
+import { assertEmulatorsReady, attachDiagnostics, clearEmulators, createAdmin, loginAsOwner, seedApprovedShop } from './helpers.js';
 
 const gstin = (first14: string) => first14 + calculateGstinChecksum(first14);
 const GA = gstin('37AAACH7409R1Z');
@@ -32,19 +32,8 @@ test('GST network and own looms', async ({ browser }, info) => {
   await seedApprovedShop({ shopId: 'seller', email: 'seller@shop.test', password: 'Shop@12345', name: 'Seller Silks', gstin: GA, state_code: '37', phone: '9848022338' });
   await seedApprovedShop({ shopId: 'buyer', email: 'buyer@shop.test', password: 'Shop@12345', name: 'Buyer Sarees', gstin: GB, state_code: '37', phone: '9848011111' });
 
-  const permErrors: string[] = [];
-  const watchErrors = (page: Page) => {
-    page.on('console', m => {
-      const txt = m.text();
-      if (/Missing or insufficient permissions/i.test(txt)) permErrors.push(txt);
-    });
-    page.on('pageerror', e => {
-      if (/Missing or insufficient permissions/i.test(e.message)) permErrors.push(e.message);
-    });
-  };
-
   const b = await (await browser.newContext({ ...use })).newPage();
-  watchErrors(b);
+  const bDiag = attachDiagnostics(b, `buyer-${info.project.name}`);
   await test.step('1. dashboard loads without Bills received and old bookmark redirects', async () => {
     await loginAsOwner(b, 'buyer@shop.test', 'Shop@12345');
     await expect(b.getByText(/Welcome back/)).toBeVisible();
@@ -83,5 +72,5 @@ test('GST network and own looms', async ({ browser }, info) => {
     await a.context().close();
   });
 
-  expect(permErrors).toEqual([]);
+  expect(bDiag.permissionErrors, 'Firestore permission-denied or Live sync failed errors detected').toEqual([]);
 });

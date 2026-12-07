@@ -82,9 +82,9 @@ export async function loginAsAdminAndOpenShops(admin: Page, email: string, passw
 /** Sign in as an existing shop owner through the login screen. */
 export async function loginAsOwner(page: Page, email: string, password: string): Promise<void> {
   await page.goto('/#/login');
-  await page.getByLabel(/Email/i).fill(email);
-  await page.getByLabel(/Password/i).fill(password);
-  await page.getByRole('button', { name: /Sign in|Log in/i }).click();
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
 /** Forward browser console errors/warnings, pageerrors, failed requests, and non-2xx responses. */
@@ -94,16 +94,21 @@ export function attachDiagnostics(page: Page, label: string): { failedRequests: 
   const isHarmlessNoise = (text: string) =>
     text.includes('Service Worker registration blocked by Playwright') ||
     text.includes('cleardot.gif');
+  const isPermError = (text: string) =>
+    /Missing or insufficient permissions|permission-denied|Live sync failed/i.test(text);
 
   page.on('console', m => {
     if ((m.type() === 'error' || m.type() === 'warning') && !isHarmlessNoise(m.text())) {
-      if (m.text().includes('Missing or insufficient permissions')) {
+      if (isPermError(m.text())) {
         permissionErrors.push(`[${label}] ${m.text()}`);
       }
       console.log(`[console.${m.type()} ${label}] ${m.text()}`);
     }
   });
   page.on('pageerror', e => {
+    if (isPermError(e.message)) {
+      permissionErrors.push(`[${label}] ${e.message}`);
+    }
     console.log(`[pageerror ${label}] ${e.message}`);
   });
   page.on('requestfailed', req => {

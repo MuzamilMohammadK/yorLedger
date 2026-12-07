@@ -97,7 +97,15 @@ export async function getMe(): Promise<UserSession | null> {
 
 /** Live shop status, so approval/rejection appears instantly without reload. */
 export function watchShop(shopId: string, cb: (shop: Shop | null) => void): Unsubscribe {
-  return onSnapshot(shopRef(shopId), s => cb(s.exists() ? shopFromDoc(s.id, s.data()) : null));
+  return onSnapshot(
+    shopRef(shopId),
+    s => cb(s.exists() ? shopFromDoc(s.id, s.data()) : null),
+    err => {
+      if (err?.code === 'permission-denied' && !auth.currentUser) return;
+      console.warn('watchShop listener error:', err);
+      cb(null);
+    }
+  );
 }
 
 // ---------------- validation ----------------

@@ -384,3 +384,29 @@ test('super admin by verified email; trustee adds members; invites are role-boun
   await assertFails(trustee.doc('adminMembers/t-uid').update({ role: 'support' }));
   await assertSucceeds(sup.doc('adminMembers/t-uid').delete());
 });
+
+test('missing shop/membership docs and partial adminMembers docs deny cleanly without evaluation error', async () => {
+  const newUser = as('brand-new-uid', { email: 'new@x.in', email_verified: true });
+  const cols = ['bills', 'payments', 'parties', 'stockMovements', 'returns'];
+  await assertFails(newUser.doc('shops/nonexistent-shop').get());
+  for (const col of cols) {
+    await assertFails(newUser.collection(`shops/nonexistent-shop/${col}`).get());
+    await assertFails(newUser.collection(`shops/sP/${col}`).get()); // PENDING shop
+  }
+
+  // Partial adminMembers doc without `role` must evaluate to false, not throw.
+  await env.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().doc('adminMembers/brand-new-uid').set({ active: true });
+  });
+  await assertFails(newUser.doc('shops/sA').get());
+  for (const col of cols) {
+    await assertFails(newUser.collection(`shops/sA/${col}`).get());
+  }
+
+  // Approved owner can read/list all 5 collections; other user & unauthenticated are denied.
+  for (const col of cols) {
+    await assertSucceeds(as(A).collection(`shops/sA/${col}`).get());
+    await assertFails(as(B).collection(`shops/sA/${col}`).get());
+    await assertFails(env.unauthenticatedContext().firestore().collection(`shops/sA/${col}`).get());
+  }
+});

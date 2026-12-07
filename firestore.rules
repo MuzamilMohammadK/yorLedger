@@ -34,11 +34,12 @@ service cloud.firestore {
     }
     function memberPath() { return /databases/$(database)/documents/adminMembers/$(request.auth.uid); }
     function adminRole() {
-      return !signedIn() ? null
+      return !signedIn() ? ''
         : superAdminEmail() ? 'super_admin'
         : request.auth.token.get('admin', false) == true ? request.auth.token.get('adminRole', 'super_admin')
-        : exists(memberPath()) && get(memberPath()).data.get('active', true) == true ? get(memberPath()).data.role
-        : null;
+        : exists(memberPath()) && get(memberPath()).data != null && get(memberPath()).data.get('active', true) == true
+          ? get(memberPath()).data.get('role', '')
+        : '';
     }
     function isAdmin() { return adminRole() in ['super_admin', 'trustee', 'support', 'viewer']; }
     function isSupportOrAbove() { return adminRole() in ['super_admin', 'trustee', 'support']; }
@@ -54,7 +55,9 @@ service cloud.firestore {
     function shopDoc(shopId) { return get(shopPath(shopId)); }
     function ownsShop(shopId) {
       return signedIn()
+        && shopId is string && shopId.size() > 0
         && exists(shopPath(shopId))
+        && shopDoc(shopId).data != null
         && shopDoc(shopId).data.get('owner_uid', '') == request.auth.uid;
     }
     // Approval gate: business data is reachable only once the admin approved the shop.
@@ -62,10 +65,10 @@ service cloud.firestore {
       return ownsShop(shopId) && shopDoc(shopId).data.get('status', '') == 'APPROVED';
     }
     function unchanged(keys) {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(keys);
+      return resource != null && !request.resource.data.diff(resource.data).affectedKeys().hasAny(keys);
     }
     function onlyChanges(keys) {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+      return resource != null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
     function isPaise(v) { return v is int && v >= 0; }
     function billPath(shopId, billId) {
@@ -247,7 +250,7 @@ service cloud.firestore {
                && existsAfter(/databases/$(database)/documents/shops/$(shopId)/utrs/$(request.resource.data.utr_no))))
           && getAfter(billPath(shopId, request.resource.data.bill_id)).data.last_op == paymentId;
         // Cheque deposit / clearing dates are filled in later.
-        allow update: if approvedOwner(shopId) && resource.data.mode == 'CHEQUE'
+        allow update: if approvedOwner(shopId) && resource != null && resource.data.get('mode', '') == 'CHEQUE'
           && onlyChanges(['deposit_date', 'clearing_date', 'clearing_status', 'updated_at']);
         allow delete: if false;
       }
