@@ -33,18 +33,22 @@ jobs:
         with: { name: out-web, path: 'YorLedger-web-*.zip' }
 
   deploy-rules:
-    if: startsWith(github.ref, 'refs/tags/v') && secrets.FIREBASE_SERVICE_ACCOUNT != ''
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
-      - run: npm --prefix functions ci && npm --prefix functions run build
       - name: Deploy Firestore rules, indexes, and Cloud Functions
         env:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
+          if [ -z "$SA" ]; then
+            echo "::warning::No FIREBASE_SERVICE_ACCOUNT secret — skipping Firebase deploy."
+            exit 0
+          fi
+          npm --prefix functions ci && npm --prefix functions run build
           echo "$SA" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
           npx --yes firebase-tools@15.34.1 deploy --only firestore:rules,firestore:indexes,functions --project yorledger-fbb71 --non-interactive

@@ -56,7 +56,7 @@ export default defineConfig({
         ]
       },
       workbox: {
-        cacheId: 'yorledger-v1.2.1',
+        cacheId: 'yorledger-v1.2.2',
         cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,png,svg,json,woff2}'],
