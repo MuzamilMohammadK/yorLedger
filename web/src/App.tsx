@@ -22,7 +22,6 @@ import { SettingsPage } from './pages/SettingsPage';
 import { StockPage } from './pages/StockPage';
 import { PublicInvoicePage } from './pages/PublicInvoicePage';
 import { InvoiceDesignerPage } from './pages/InvoiceDesignerPage';
-import { ReceivedBillsPage } from './pages/ReceivedBillsPage';
 
 /** §12.8 default landing page preference. */
 const LandingRedirect: React.FC = () => <Navigate to={useI18n().landing} replace />;
@@ -55,7 +54,8 @@ export const App: React.FC = () => {
                 <Route path="/ledger" element={<LedgerPage />} />
                 <Route path="/history" element={<HistoryPage />} />
                 <Route path="/dues" element={<DuesPage />} />
-                <Route path="/received-bills" element={<ReceivedBillsPage />} />
+                <Route path="/received-bills" element={<Navigate to="/dashboard" replace />} />
+                <Route path="/bills-received" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/stock" element={<StockPage />} />
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/reports" element={<AnalyticsPage />} />

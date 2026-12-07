@@ -88,14 +88,18 @@ export async function loginAsOwner(page: Page, email: string, password: string):
 }
 
 /** Forward browser console errors/warnings, pageerrors, failed requests, and non-2xx responses. */
-export function attachDiagnostics(page: Page, label: string): { failedRequests: string[] } {
+export function attachDiagnostics(page: Page, label: string): { failedRequests: string[]; permissionErrors: string[] } {
   const failedRequests: string[] = [];
+  const permissionErrors: string[] = [];
   const isHarmlessNoise = (text: string) =>
     text.includes('Service Worker registration blocked by Playwright') ||
     text.includes('cleardot.gif');
 
   page.on('console', m => {
     if ((m.type() === 'error' || m.type() === 'warning') && !isHarmlessNoise(m.text())) {
+      if (m.text().includes('Missing or insufficient permissions')) {
+        permissionErrors.push(`[${label}] ${m.text()}`);
+      }
       console.log(`[console.${m.type()} ${label}] ${m.text()}`);
     }
   });
@@ -125,7 +129,7 @@ export function attachDiagnostics(page: Page, label: string): { failedRequests: 
       console.log(`[http ${label}] ${msg}`);
     }
   });
-  return { failedRequests };
+  return { failedRequests, permissionErrors };
 }
 
 /** Open the New Bill dialog from either phone or desktop navigation. */
@@ -154,7 +158,6 @@ export async function seedApprovedShop(opts: { shopId: string; email: string; pa
     default_gst_bp: 500, created_at: now, updated_at: now, verified_at: now, verified_by: 'seed'
   });
   await fsSet(`users/${uid}`, { shop_id: opts.shopId, role: 'OWNER', email: opts.email, created_at: now });
-  await fsSet(`gstinRegistry/${opts.gstin}`, { shop_id: opts.shopId, owner_uid: uid, shop_name: opts.name, created_at: now });
   return uid;
 }
 

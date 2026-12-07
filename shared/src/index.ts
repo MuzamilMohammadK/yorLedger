@@ -13,7 +13,6 @@ export * from './tally.js';
 export * from './stockRework.js';
 export * from './admin.js';
 export * from './invoice.js';
-export * from './looms.js';
 export * from './adminAccess.js';
 export * from './entryChecks.js';
 export * from './riskScan.js';

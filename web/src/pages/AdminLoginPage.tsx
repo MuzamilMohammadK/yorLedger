@@ -4,6 +4,7 @@ import { Eye, EyeOff, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Alert } from '../components/ui/Alert';
 import { canUseGoogleSignIn } from '../lib/platform';
+import { friendlyAuthError } from '../lib/authErrors';
 
 const INPUT = 'w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900 focus:border-indigo-700 focus:outline-none';
 
@@ -27,7 +28,7 @@ export const AdminLoginPage: React.FC = () => {
       await fn();
       navigate('/admin');
     } catch (err: any) {
-      setError(err?.message || 'Sign-in failed.');
+      setError(friendlyAuthError(err, 'Sign-in failed.'));
     } finally {
       setIsLoading(false);
     }

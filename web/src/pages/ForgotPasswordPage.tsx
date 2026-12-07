@@ -5,6 +5,7 @@ import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Alert } from '../components/ui/Alert';
 import { Mail, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { friendlyAuthError } from '../lib/authErrors';
 
 export const ForgotPasswordPage: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -29,7 +30,7 @@ export const ForgotPasswordPage: React.FC = () => {
       setSuccess(true);
     } catch (err: any) {
       console.error(err);
-      setError(err.message || 'Failed to send reset email. Please try again.');
+      setError(friendlyAuthError(err, 'Failed to send reset email. Please try again.'));
     } finally {
       setIsLoading(false);
     }

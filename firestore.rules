@@ -50,13 +50,6 @@ service cloud.firestore {
     function verifiedEmail() {
       return signedIn() && request.auth.token.get('email_verified', false) == true ? request.auth.token.get('email', '').lower() : '';
     }
-    // The signed-in owner's approved shop GSTIN ('' when none). Used for the GST network inbox.
-    function myApprovedGstin() {
-      let up = /databases/$(database)/documents/users/$(request.auth.uid);
-      let sid = signedIn() && exists(up) ? get(up).data.get('shop_id', '') : '';
-      return sid != '' && exists(shopPath(sid)) && shopDoc(sid).data.get('status', '') == 'APPROVED'
-        ? shopDoc(sid).data.get('gstin', '') : '';
-    }
     function shopPath(shopId) { return /databases/$(database)/documents/shops/$(shopId); }
     function shopDoc(shopId) { return get(shopPath(shopId)); }
     function ownsShop(shopId) {
@@ -120,8 +113,6 @@ service cloud.firestore {
         && request.resource.data.status == 'PENDING'
         && request.resource.data.default_gst_bp is int
         && request.resource.data.gstin is string && request.resource.data.gstin.size() == 15
-        // One GSTIN, one shop: the registry lock must be written in the same batch.
-        && getAfter(/databases/$(database)/documents/gstinRegistry/$(request.resource.data.gstin)).data.shop_id == shopId
         && !('verified_at' in request.resource.data)
         && !('verified_by' in request.resource.data);
 
@@ -132,9 +123,7 @@ service cloud.firestore {
         // Rejected owner corrects details and resubmits -> back to PENDING.
         || (ownsShop(shopId) && resource.data.status == 'REJECTED'
           && request.resource.data.status == 'PENDING'
-          && unchanged(['owner_uid', 'verified_at', 'verified_by'])
-          && (request.resource.data.gstin == resource.data.gstin
-              || getAfter(/databases/$(database)/documents/gstinRegistry/$(request.resource.data.gstin)).data.shop_id == shopId))
+          && unchanged(['owner_uid', 'verified_at', 'verified_by']))
         // Approved owner edits non-identity settings. GSTIN / legal name changes need re-review.
         || (approvedOwner(shopId)
           && unchanged(['owner_uid', 'status', 'verified_at', 'verified_by', 'gstin', 'name', 'state_code'])
@@ -290,7 +279,7 @@ service cloud.firestore {
       // ---------- settings ----------
       match /settings/{docId} {
         allow read: if approvedOwner(shopId);
-        allow write: if approvedOwner(shopId) && docId in ['invoice', 'notifications', 'preferences', 'network'];
+        allow write: if approvedOwner(shopId) && docId in ['invoice', 'notifications', 'preferences'];
       }
 
       // ---------- stock & production ----------
@@ -303,61 +292,10 @@ service cloud.firestore {
       match /stockItems/{id} {
         allow read, write: if approvedOwner(shopId);
       }
-      match /rawMaterials/{id} {
-        allow read, write: if approvedOwner(shopId);
-      }
-      match /rawMaterialTx/{id} {
-        allow read, write: if approvedOwner(shopId);
-      }
-      match /weavers/{id} {
-        allow read, write: if approvedOwner(shopId);
-      }
-      match /ownLooms/{id} {
-        allow read, write: if approvedOwner(shopId);
-      }
-      match /weaverTx/{id} {
-        allow read, write: if approvedOwner(shopId);
-      }
-      match /staff/{id} {
-        allow read, write: if approvedOwner(shopId);
-      }
-      match /staffRecords/{id} {
-        allow read, write: if approvedOwner(shopId);
-      }
       match /polishing/{id} {
         allow read, write: if approvedOwner(shopId);
       }
       match /polishPayments/{id} {
-        allow read, write: if approvedOwner(shopId);
-      }
-      match /looms/{id} {
-        allow read: if approvedOwner(shopId);
-        allow create, update: if approvedOwner(shopId)
-          && request.resource.data.loom_no is string && request.resource.data.loom_no.size() > 0
-          && request.resource.data.loom_type in ['HANDLOOM', 'POWERLOOM']
-          && request.resource.data.status in ['WORKING', 'IDLE', 'REPAIR']
-          && request.resource.data.operation in ['IN_HOUSE', 'RENTED_OUT'];
-        allow delete: if false; // soft delete via deleted_at keeps wage / rent / yarn history
-      }
-      // Loom work log, attendance, yarn in/out, output, wages, rent, expenses.
-      // Entries are never deleted or edited; they can only be voided with a reason.
-      match /loomLogs/{id} {
-        allow read: if approvedOwner(shopId);
-        allow create: if approvedOwner(shopId)
-          && request.resource.data.loom_id is string
-          && request.resource.data.kind in ['STATUS', 'ATTENDANCE', 'WORK', 'YARN_ISSUE', 'YARN_RETURN', 'OUTPUT',
-                                            'WAGE_PAYMENT', 'RENT_CHARGE', 'RENT_RECEIPT', 'EXPENSE']
-          && request.resource.data.status == 'ACTIVE'
-          && request.resource.data.date is string;
-        allow update: if approvedOwner(shopId)
-          && resource.data.status == 'ACTIVE'
-          && request.resource.data.status == 'VOID'
-          && request.resource.data.void_reason is string && request.resource.data.void_reason.size() > 0
-          && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['status', 'void_reason', 'voided_at', 'voided_by']);
-        allow delete: if false;
-      }
-      match /weaverPayments/{id} {
         allow read, write: if approvedOwner(shopId);
       }
       match /return_series/{id} {
@@ -373,55 +311,17 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // ---------- GST network ----------
-    // One GSTIN, one shop. Anyone may check one GSTIN (the registration form runs before sign-up;
-    // GSTIN + business name are public on the GST portal anyway). Listing stays admin-only.
-    match /gstinRegistry/{gstin} {
-      allow get: if true;
-      allow list: if isAdmin();
-      allow create: if signedIn()
-        && request.resource.data.owner_uid == request.auth.uid
-        && request.resource.data.shop_id is string
-        && getAfter(shopPath(request.resource.data.shop_id)).data.owner_uid == request.auth.uid
-        && getAfter(shopPath(request.resource.data.shop_id)).data.gstin == gstin;
-      allow update: if isSupportOrAbove();
-      // Released by the owner only when their shop moved to another GSTIN in the same write.
-      allow delete: if isSupportOrAbove()
-        || (signedIn() && resource.data.owner_uid == request.auth.uid
-            && getAfter(shopPath(resource.data.shop_id)).data.gstin != gstin);
-    }
-    // A copy of each SALE bill, delivered to the buyer's GSTIN.
-    match /gstinInbox/{gstin}/bills/{id} {
-      allow read: if isAdmin()
-        || (signedIn() && myApprovedGstin() == gstin)
-        || (signedIn() && resource.data.seller_owner_uid == request.auth.uid);
-      allow create: if signedIn()
-        && approvedOwner(request.resource.data.seller_shop_id)
-        && request.resource.data.seller_owner_uid == request.auth.uid
-        && id == request.resource.data.seller_shop_id + '_' + request.resource.data.bill_id
-        && request.resource.data.buyer_gstin == gstin
-        && request.resource.data.seller_gstin == shopDoc(request.resource.data.seller_shop_id).data.gstin
-        && gstin != request.resource.data.seller_gstin
-        && request.resource.data.imported_bill_id == null;
-      allow update: if
-        // buyer: mark imported / hide
-        (signedIn() && myApprovedGstin() == gstin
-          && onlyChanges(['imported_bill_id', 'imported_shop_id', 'imported_at', 'dismissed']))
-        // seller: cancel when the bill is deleted
-        || (signedIn() && resource.data.seller_owner_uid == request.auth.uid
-          && approvedOwner(resource.data.seller_shop_id)
-          && onlyChanges(['cancelled', 'cancelled_at']));
-      allow delete: if false;
-    }
-
     // ---------- Admin team ----------
     match /adminMembers/{uid} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
-      // Accept an invite: own uid, verified email, role exactly as invited.
+      // Accept an invite: own uid, verified email, role matches non-expired, unused invite.
       allow create: if (signedIn() && request.auth.uid == uid
           && verifiedEmail() != ''
           && request.resource.data.email == verifiedEmail()
           && exists(/databases/$(database)/documents/adminInvites/$(verifiedEmail()))
+          && !('used_at' in get(/databases/$(database)/documents/adminInvites/$(verifiedEmail())).data)
+          && (!('expires_at' in get(/databases/$(database)/documents/adminInvites/$(verifiedEmail())).data)
+              || get(/databases/$(database)/documents/adminInvites/$(verifiedEmail())).data.expires_at > request.time)
           && request.resource.data.role == get(/databases/$(database)/documents/adminInvites/$(verifiedEmail())).data.role)
         || invitable(request.resource.data.role);
       allow update: if invitable(resource.data.role) && invitable(request.resource.data.role);
@@ -429,9 +329,17 @@ service cloud.firestore {
     }
     match /adminInvites/{email} {
       allow read: if isAdmin() || (verifiedEmail() != '' && verifiedEmail() == email);
-      allow create, update: if invitable(request.resource.data.role)
+      allow create: if invitable(request.resource.data.role)
         && request.resource.data.email == email
         && email != 'muzamilmohammadk@gmail.com';
+      allow update: if (invitable(request.resource.data.role)
+          && request.resource.data.email == email
+          && email != 'muzamilmohammadk@gmail.com')
+        || (verifiedEmail() != '' && verifiedEmail() == email
+          && !('used_at' in resource.data)
+          && onlyChanges(['used_at', 'used_by_uid'])
+          && request.resource.data.used_by_uid == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/adminMembers/$(request.auth.uid)));
       allow delete: if invitable(resource.data.role);
     }
 

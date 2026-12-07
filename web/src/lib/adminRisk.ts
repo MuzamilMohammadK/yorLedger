@@ -22,10 +22,9 @@ export interface ShopRiskRow {
 
 export async function scanAllShops(onProgress?: (done: number, total: number) => void): Promise<{ rows: ShopRiskRow[]; reads: number }> {
   const today = todayIST();
-  const [shopsSnap, regSnap] = await Promise.all([getDocs(collection(db, 'shops')), getDocs(collection(db, 'gstinRegistry'))]);
-  let reads = shopsSnap.size + regSnap.size;
+  const shopsSnap = await getDocs(collection(db, 'shops'));
+  let reads = shopsSnap.size;
   const registry: Record<string, { shop_id: string }> = {};
-  regSnap.docs.forEach(d => { registry[d.id] = { shop_id: String(d.data().shop_id ?? '') }; });
 
   const shops = shopsSnap.docs.map(d => {
     const x = d.data();

@@ -7,7 +7,12 @@ import {
   signOut,
   sendPasswordResetEmail,
   GoogleAuthProvider,
-  signInWithPopup
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  setPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence
 } from '../lib/firebase';
 import { getMe, registerShop as registerShopDoc, watchShop, latestVerification as fetchLatestVerification } from '../lib/data/session';
 import { AdminRole, User, Shop, ShopVerification, RegisterShopPayload } from '@yorbalance/shared';
@@ -25,7 +30,7 @@ interface AuthContextType {
   isApproved: boolean;
   isPending: boolean;
   isRejected: boolean;
-  loginWithEmail: (email: string, pass: string) => Promise<void>;
+  loginWithEmail: (email: string, pass: string, remember?: boolean) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   loginAsAdmin: (email: string, pass: string) => Promise<void>;
   loginAsAdminWithGoogle: () => Promise<void>;
@@ -44,6 +49,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [adminRole, setAdminRole] = useState<AdminRole | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const shopWatch = useRef<(() => void) | null>(null);
+  const inFlightRefresh = useRef<Promise<void> | null>(null);
 
   // Keep the data layer pointed at the signed-in user's own shop.
   useEffect(() => {
@@ -60,46 +66,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const refreshSession = useCallback(async () => {
-    try {
-      if (auth.currentUser) {
-        setAdminRole(await resolveAdminRole());
-      } else {
-        setAdminRole(null);
-      }
-      const me = await getMe();
-      if (!me) {
-        // Signed in to Firebase but no shop registered yet (e.g. first Google sign-in).
+    if (inFlightRefresh.current) return inFlightRefresh.current;
+    const run = (async () => {
+      try {
+        if (auth.currentUser) {
+          setAdminRole(await resolveAdminRole());
+        } else {
+          setAdminRole(null);
+        }
+        const me = await getMe();
+        if (!me) {
+          // Signed in to Firebase but no shop registered yet (e.g. first Google sign-in).
+          shopWatch.current?.();
+          shopWatch.current = null;
+          setUser(auth.currentUser ? {
+            id: auth.currentUser.uid, firebase_uid: auth.currentUser.uid, shop_id: null,
+            email: auth.currentUser.email ?? '', role: 'OWNER',
+            created_at: auth.currentUser.metadata.creationTime ?? new Date().toISOString()
+          } : null);
+          setShop(null);
+          setLatestVerification(null);
+          return;
+        }
+        setUser(me.user);
+        setShop(me.shop);
+        setLatestVerification(me.latest_verification ?? null);
+        // Live status: approval/rejection by the admin shows up immediately.
         shopWatch.current?.();
-        shopWatch.current = null;
-        setUser(auth.currentUser ? {
-          id: auth.currentUser.uid, firebase_uid: auth.currentUser.uid, shop_id: null,
-          email: auth.currentUser.email ?? '', role: 'OWNER',
-          created_at: auth.currentUser.metadata.creationTime ?? new Date().toISOString()
-        } : null);
-        setShop(null);
-        setLatestVerification(null);
-        return;
+        shopWatch.current = me.shop
+          ? watchShop(me.shop.id, async s => {
+              setShop(s);
+              if (s) setLatestVerification(await fetchLatestVerification(s.id));
+            })
+          : null;
+      } catch (err) {
+        console.error('Session refresh failed:', err);
+        clear();
+      } finally {
+        setLoading(false);
+        inFlightRefresh.current = null;
       }
-      setUser(me.user);
-      setShop(me.shop);
-      setLatestVerification(me.latest_verification ?? null);
-      // Live status: approval/rejection by the admin shows up immediately.
-      shopWatch.current?.();
-      shopWatch.current = me.shop
-        ? watchShop(me.shop.id, async s => {
-            setShop(s);
-            if (s) setLatestVerification(await fetchLatestVerification(s.id));
-          })
-        : null;
-    } catch (err) {
-      console.error('Session refresh failed:', err);
-      clear();
-    } finally {
-      setLoading(false);
-    }
+    })();
+    inFlightRefresh.current = run;
+    return run;
   }, []);
 
   useEffect(() => {
+    // Complete any Google redirect sign-in that fell back from a blocked popup.
+    getRedirectResult(auth).catch(() => undefined);
     const unsub = onAuthStateChanged(auth, async fbUser => {
       if (fbUser) {
         await refreshSession();
@@ -123,11 +137,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const loginWithEmail = (email: string, pass: string) =>
-    withLoading(async () => {
-      await signInWithEmailAndPassword(auth, email.trim(), pass);
-      await refreshSession();
-    });
+  const loginWithEmail = async (email: string, pass: string, remember = true) => {
+    await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
+    await signInWithEmailAndPassword(auth, email.trim(), pass);
+    await refreshSession();
+  };
 
   // Admin access: super-admin email, custom claim, portal membership or a pending invite
   // (see lib/adminAccess.ts). Invites need a verified email.
@@ -144,22 +158,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     await refreshSession();
   };
-  const loginAsAdmin = (email: string, pass: string) =>
-    withLoading(async () => {
-      await signInWithEmailAndPassword(auth, email.trim(), pass);
-      await requireAdminAfterSignIn();
-    });
-  const loginAsAdminWithGoogle = () =>
-    withLoading(async () => {
-      await signInWithPopup(auth, new GoogleAuthProvider());
-      await requireAdminAfterSignIn();
-    });
+  const loginAsAdmin = async (email: string, pass: string) => {
+    await signInWithEmailAndPassword(auth, email.trim(), pass);
+    await requireAdminAfterSignIn();
+  };
 
-  const loginWithGoogle = () =>
-    withLoading(async () => {
-      await signInWithPopup(auth, new GoogleAuthProvider());
+  const signInGoogleWithFallback = async () => {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    try {
+      await signInWithPopup(auth, provider);
+    } catch (err: any) {
+      if (err?.code === 'auth/popup-blocked') {
+        await signInWithRedirect(auth, provider);
+        return false;
+      }
+      throw err;
+    }
+    return true;
+  };
+
+  const loginAsAdminWithGoogle = async () => {
+    if (await signInGoogleWithFallback()) {
+      await requireAdminAfterSignIn();
+    }
+  };
+
+  const loginWithGoogle = async () => {
+    if (await signInGoogleWithFallback()) {
       await refreshSession();
-    });
+    }
+  };
 
   const registerShop = (email: string, pass: string, shopPayload: Omit<RegisterShopPayload, 'email'>) =>
     withLoading(async () => {

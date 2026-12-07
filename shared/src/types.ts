@@ -702,8 +702,6 @@ export interface CreateBillPayload {
   remind_lead_days?: 0 | 1 | 3 | 7 | null;
   notes?: string | null;
   source?: 'MANUAL' | 'SCAN';
-  /** Set when the purchase was imported from a supplier's bill on the GST network. */
-  network_source_id?: string | null;
 }
 
 export type PaymentPayload =

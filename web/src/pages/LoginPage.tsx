@@ -3,6 +3,7 @@ import { useI18n } from '../i18n';
 import { canUseGoogleSignIn } from '../lib/platform';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { friendlyAuthError } from '../lib/authErrors';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Alert } from '../components/ui/Alert';
@@ -15,6 +16,7 @@ export const LoginPage: React.FC = () => {
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
   const { loginWithEmail, loginWithGoogle, user, shop } = useAuth();
   const { t, landing } = useI18n();
@@ -22,14 +24,15 @@ export const LoginPage: React.FC = () => {
 
   // If already logged in, redirect appropriately
   React.useEffect(() => {
-    if (user) {
-      if (shop?.status === 'APPROVED') {
-        navigate(landing);
-      } else {
-        navigate('/pending-approval');
-      }
+    if (!user) return;
+    if (!shop) {
+      navigate('/register-shop', { replace: true });
+    } else if (shop.status === 'APPROVED') {
+      navigate(landing, { replace: true });
+    } else {
+      navigate('/pending-approval', { replace: true });
     }
-  }, [user, shop, navigate]);
+  }, [user, shop, landing, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,10 +45,9 @@ export const LoginPage: React.FC = () => {
 
     try {
       setIsLoading(true);
-      await loginWithEmail(email.trim(), password);
-    } catch (err: any) {
-      console.error(err);
-      setError(err.message || 'Login failed. Please check your credentials.');
+      await loginWithEmail(email.trim(), password, rememberMe);
+    } catch (err: unknown) {
+      setError(friendlyAuthError(err, 'Login failed. Please check your credentials.'));
     } finally {
       setIsLoading(false);
     }
@@ -54,13 +56,12 @@ export const LoginPage: React.FC = () => {
   const handleGoogleLogin = async () => {
     setError(null);
     try {
-      setIsLoading(true);
+      setIsGoogleLoading(true);
       await loginWithGoogle();
-    } catch (err: any) {
-      console.error(err);
-      setError(err.message || 'Google sign-in was canceled or failed.');
+    } catch (err: unknown) {
+      setError(friendlyAuthError(err, 'Google sign-in was canceled or failed.'));
     } finally {
-      setIsLoading(false);
+      setIsGoogleLoading(false);
     }
   };
 
@@ -113,6 +114,7 @@ export const LoginPage: React.FC = () => {
                   <button
                     type="button"
                     tabIndex={-1}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                     onClick={() => setShowPassword(!showPassword)}
                     className="text-slate-400 hover:text-slate-600 focus:outline-none"
                   >
@@ -129,14 +131,14 @@ export const LoginPage: React.FC = () => {
                   type="checkbox"
                   checked={rememberMe}
                   onChange={(e) => setRememberMe(e.target.checked)}
-                  className="rounded border-slate-300 text-brand-900 focus:ring-brand-800 h-4 w-4"
+                  className="rounded border-slate-300 text-indigo-700 focus:ring-indigo-600 h-4 w-4"
                 />
                 {t('remember')}
               </label>
 
               <Link
                 to="/forgot-password"
-                className="font-semibold text-brand-900 hover:text-brand-700 hover:underline"
+                className="font-semibold text-indigo-700 hover:text-indigo-800 hover:underline"
               >
                 {t('forgot')}
               </Link>
@@ -148,13 +150,13 @@ export const LoginPage: React.FC = () => {
               size="lg"
               className="w-full mt-2"
               isLoading={isLoading}
+              disabled={isGoogleLoading}
             >
               {t('sign_in')}
             </Button>
           </form>
 
-          {/* Social sign-in: website only (Google blocks its popup inside apps) */}
-          {canUseGoogleSignIn && (
+          {/* Social sign-in: website only (Google blocks popups inside embedded apps) */}
           <div className="mt-6">
             <div className="relative">
               <div className="absolute inset-0 flex items-center">
@@ -168,43 +170,47 @@ export const LoginPage: React.FC = () => {
             </div>
 
             <div className="mt-4">
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                disabled={isLoading}
-                className="w-full flex items-center justify-center gap-3 px-4 py-2.5 border border-slate-300 rounded-xl bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-sm"
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24">
-                  <path
-                    fill="#EA4335"
-                    d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.4 9 5 12 5z"
-                  />
-                  <path
-                    fill="#4285F4"
-                    d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5.1 3.7-8.8z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.6 14.8c-.2-.7-.4-1.5-.4-2.3s.2-1.5.4-2.3L1.9 7.3C.7 9.7 0 12.3 0 15s.7 5.3 1.9 7.7l3.7-2.9z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3 0-5.5-2.4-6.4-5.2L1.9 16c1.8 3.7 5.6 7 10.1 7z"
-                  />
-                </svg>
-                Google Account
-              </button>
+              {canUseGoogleSignIn ? (
+                <button
+                  type="button"
+                  onClick={handleGoogleLogin}
+                  disabled={isLoading || isGoogleLoading}
+                  className="w-full flex items-center justify-center gap-3 px-4 py-2.5 border border-slate-300 rounded-xl bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-sm disabled:opacity-50"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#EA4335"
+                      d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.4 9 5 12 5z"
+                    />
+                    <path
+                      fill="#4285F4"
+                      d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5.1 3.7-8.8z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.6 14.8c-.2-.7-.4-1.5-.4-2.3s.2-1.5.4-2.3L1.9 7.3C.7 9.7 0 12.3 0 15s.7 5.3 1.9 7.7l3.7-2.9z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3 0-5.5-2.4-6.4-5.2L1.9 16c1.8 3.7 5.6 7 10.1 7z"
+                    />
+                  </svg>
+                  {isGoogleLoading ? 'Connecting to Google…' : 'Continue with Google'}
+                </button>
+              ) : (
+                <p className="text-center text-xs text-slate-500">
+                  Google sign-in is only available in your web browser. Sign in with your email and password here.
+                </p>
+              )}
             </div>
           </div>
-          )}
 
-          {/* Quick Demo Fill for evaluation */}
           <div className="mt-6 pt-5 border-t border-slate-100 bg-amber-50/50 -mx-6 -mb-8 px-6 py-4 rounded-b-3xl">
             <div className="flex items-center justify-between text-sm">
               <span className="font-semibold text-amber-900">{t('new_shop')}</span>
               <Link
                 to="/register-shop"
-                className="font-bold text-brand-900 hover:text-brand-950 flex items-center gap-1"
+                className="font-bold text-indigo-800 hover:text-indigo-950 flex items-center gap-1"
               >
                 {t('register_shop')} <ArrowRight className="w-3.5 h-3.5" />
               </Link>

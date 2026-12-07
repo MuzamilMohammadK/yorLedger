@@ -65,15 +65,6 @@ shops/{shopId}/loomLogs/{id}        append-only: STATUS | ATTENDANCE | WORK | YA
   repair / spares / power expenses. Every entry is voidable with a reason; linked yarn and stock rows are voided with it. Movement tables support `ACTIVE`/`VOID` with mandatory void reasons, negative-stock safety checks, non-clamped raw yarn inventory, weaver yarn reconciliation & wages due math, and oldest-first polishing payment allocation (`migrations/013_stock_rework.sql`).
 - Reference SQL schemas are documented in `migrations/012_tally_and_polish.sql` and `migrations/013_stock_rework.sql`.
 
-## GST network (one GSTIN, one shop)
-- `gstinRegistry/{GSTIN}` locks a GSTIN to one shop. Registration is refused, live on the form, when the GSTIN is
-  already registered; `firestore.rules` only accept a new shop together with its lock.
-- Every SALE bill to a party with a valid GSTIN is copied (same transaction) to `gstinInbox/{buyer GSTIN}/bills`.
-  The buyer, whenever they join or already use YorLedger, sees them under **Bills received** and adds one as a purchase
-  in one tap (the supplier party is created from the GSTIN). A purchase already in the books with the same supplier
-  GSTIN and bill number is recognised, so nothing is entered twice. Deleting the sale marks the copy cancelled.
-- Shops that existed before this share their past sale bills once (`settings/network.backfill_v1`).
-
 ## Smart entry checks
 `shared/src/entryChecks.ts` (unit-tested) runs on the shop's own data and shows **Check these entries** on the
 dashboard: invalid / duplicate / own party GSTIN, wrong CGST+SGST vs IGST for the party state, unusual GST slab,
@@ -105,7 +96,7 @@ figures, self-hosted via `@fontsource` so the APK and desktop app work offline.
 | --- | --- | --- |
 | `npm test` | Shared domain: tax split, rounding, returns (incl. 200,000 / 100 / 50), invoice / phone / GSTIN, payments, dashboard, reports, scanning parsers | anywhere |
 | `npm run test:rules` | Firestore security rules on the emulator: tenant isolation, approval gate, duplicate SALE invoice, payment ≤ due, unique UTR, immutable snapshots, append-only audit | needs Java + firebase-tools |
-| `npm run test:e2e` | Playwright, phone + desktop: register → admin approval → parties → sale / purchase / job work → return → cash / cheque / NEFT → dues → reports → notifications → settings; plus GST network (GSTIN refused, sale reaches buyer, one-tap import), own looms (yarn in → sarees out weight check, repair) and admin Risk scan + team invite | after an emulator build (see `.github/workflows/ci.yml`) |
+| `npm run test:e2e` | Playwright, phone + desktop: register → admin approval → parties → sale / purchase / job work → return → cash / cheque / NEFT → dues → reports → notifications → settings; plus own looms (yarn in → sarees out weight check, repair) and admin Risk scan + team invite | after an emulator build (see `.github/workflows/ci.yml`) |
 
 CI runs all three on every push, and uploads screenshots of every screen as the `e2e-screens-and-report` artifact.
 
@@ -142,7 +133,7 @@ VITE_USE_EMULATORS=true VITE_FIREBASE_API_KEY=demo-key VITE_FIREBASE_AUTH_DOMAIN
   VITE_FIREBASE_PROJECT_ID=demo-yorledger VITE_FIREBASE_APP_ID=1:1:web:1 npm run build
 npx playwright test -c tests/e2e/playwright.party.config.ts
 npx playwright test -c tests/e2e/playwright.mobile.config.ts
-npx playwright test -c tests/e2e/playwright.config.ts   # full journey + GST network / looms / admin
+npx playwright test -c tests/e2e/playwright.config.ts   # full journey + looms / admin
 ```
 
 Screenshots of every screen land in `test-results/screens/`. Rebuild with `npm run build` (without the emulator

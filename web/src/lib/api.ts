@@ -20,7 +20,6 @@ import { cache } from './data/cache';
 import { compute } from './data/compute';
 import * as session from './data/session';
 import * as ledger from './data/ledger';
-import * as network from './data/network';
 import { runEntryChecks, EntryIssue, CheckBill } from '@yorbalance/shared';
 import { AppError, todayIST, toIso } from './data/util';
 
@@ -36,15 +35,10 @@ export function setActiveShop(shop: Shop | null) {
   activeShop = shop;
   if (shop && shop.status === 'APPROVED') {
     cache.start(shop.id);
-    if (!networkSynced.has(shop.id)) {
-      networkSynced.add(shop.id);
-      cache.ready(shop.id)
-        .then(async () => { await network.ensureGstinRegistered(shop); await network.backfillInbox(shop); })
-        .catch(() => networkSynced.delete(shop.id));
-    }
-  } else cache.stop();
+  } else {
+    cache.stop();
+  }
 }
-const networkSynced = new Set<string>();
 
 function checkBills(): CheckBill[] {
   return cache.rawAllBills().map(b => {
@@ -666,54 +660,6 @@ export const api = {
     const s = await shopReady();
     return ledger.editStockMovement(s.id, id, patch);
   },
-  addRawStockPurchase: async (payload: Parameters<typeof ledger.addRawStockPurchase>[1]) => {
-    const s = await shopReady();
-    return ledger.addRawStockPurchase(s, payload);
-  },
-  sellRawMaterial: async (payload: Parameters<typeof ledger.sellRawMaterial>[1]) => {
-    const s = await shopReady();
-    return ledger.sellRawMaterial(s, payload);
-  },
-  voidRawMaterialTx: async (id: string, reason: string) => {
-    const s = await shopReady();
-    return ledger.voidRawMaterialTx(s.id, id, reason);
-  },
-  editRawMaterialTx: async (id: string, patch: { date?: string; qty_kg?: number; rate_per_kg_paise?: number; notes?: string | null }) => {
-    const s = await shopReady();
-    return ledger.editRawMaterialTx(s.id, id, patch);
-  },
-  getRawMaterialHistory: async (includeVoided = false) => {
-    await shopReady();
-    return cache.rawRawMaterialTx()
-      .filter(t => includeVoided || t.status !== 'VOID')
-      .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
-  },
-  issueYarnToWeaver: async (payload: Parameters<typeof ledger.issueYarnToWeaver>[1]) => {
-    const s = await shopReady();
-    return ledger.issueYarnToWeaver(s.id, payload);
-  },
-  receiveSareesFromWeaver: async (payload: Parameters<typeof ledger.receiveSareesFromWeaver>[1]) => {
-    const s = await shopReady();
-    return ledger.receiveSareesFromWeaver(s.id, payload);
-  },
-  voidWeaverTx: async (id: string, reason: string) => {
-    const s = await shopReady();
-    return ledger.voidWeaverTx(s.id, id, reason);
-  },
-  getOwnLoomsList: async () => {
-    await shopReady();
-    return (cache.rawOwnLoomsDoc()?.looms ?? []) as Array<{
-      id: string;
-      loom_no: string;
-      loom_type: 'HANDLOOM' | 'POWERLOOM';
-      status: 'RUNNING' | 'IDLE' | 'REPAIR';
-      assigned_worker?: string | null;
-    }>;
-  },
-  saveOwnLoomsList: async (looms: Parameters<typeof ledger.saveOwnLoomsList>[1]) => {
-    const s = await shopReady();
-    return ledger.saveOwnLoomsList(s.id, looms);
-  },
   recordPolishPayment: async (payload: Parameters<typeof ledger.recordPolishPayment>[1]) => {
     const s = await shopReady();
     return ledger.recordPolishPayment(s.id, payload);
@@ -770,78 +716,6 @@ export const api = {
     const s = await shopReady();
     return ledger.mergeStockItems(s.id, sourceItemName, targetItemName);
   },
-  getRawMaterials: async () => {
-    const s = await shopReady();
-    return compute.getRawMaterialsSummary(s.id);
-  },
-  createRawMaterial: async (payload: { name: string; unit?: string; unit_price_paise: number; low_stock_threshold_kg?: number }) => {
-    const s = await shopReady();
-    return ledger.createRawMaterial(s.id, payload);
-  },
-  updateRawMaterial: async (id: string, payload: { name?: string; unit_price_paise?: number; low_stock_threshold_kg?: number }) => {
-    const s = await shopReady();
-    return ledger.updateRawMaterial(s.id, id, payload);
-  },
-  recordRawMaterialTx: async (payload: { material_id: string; tx_type: any; qty_kg: number; rate_per_kg_paise: number; weaver_id?: string | null; date?: string; ref_no?: string | null; notes?: string | null }) => {
-    const s = await shopReady();
-    return ledger.recordRawMaterialTx(s.id, payload);
-  },
-  getWeavers: async () => {
-    const s = await shopReady();
-    return compute.getWeaversSummary(s.id);
-  },
-  getOwnLooms: async () => {
-    await shopReady();
-    return cache.ownLooms();
-  },
-  updateOwnLooms: async (payload: { handloom_running: number; handloom_idle: number; handloom_repair: number; powerloom_running: number; powerloom_idle: number; powerloom_repair: number }) => {
-    const s = await shopReady();
-    return ledger.updateOwnLooms(s.id, payload);
-  },
-  createWeaver: async (payload: { name: string; phone: string; additional_phones?: string[]; address: string; type: any; looms_count: number; notes?: string | null }) => {
-    const s = await shopReady();
-    return ledger.createWeaver(s.id, payload);
-  },
-  updateWeaver: async (id: string, payload: Partial<{ name: string; phone: string; additional_phones?: string[]; address: string; type: any; looms_count: number; notes: string | null }>) => {
-    const s = await shopReady();
-    return ledger.updateWeaver(s.id, id, payload as any);
-  },
-  deleteWeaver: async (id: string) => {
-    const s = await shopReady();
-    return ledger.deleteWeaver(s.id, id);
-  },
-  recordWeaverTx: async (payload: any) => {
-    const s = await shopReady();
-    return ledger.recordWeaverTx(s.id, payload);
-  },
-  getStaff: async (month?: string) => {
-    const s = await shopReady();
-    return compute.getStaffSummary(s.id, month);
-  },
-  getStaffRecords: async (staffId?: string) => {
-    await shopReady();
-    return cache.staffRecords()
-      .filter(r => !staffId || r.staff_id === staffId)
-      .sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
-  },
-  getWeaverHistory: async (weaverId: string, includeVoided = false) => {
-    await shopReady();
-    return cache.weaverTx()
-      .filter(t => t.weaver_id === weaverId && (includeVoided || t.status !== 'VOID'))
-      .sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
-  },
-  createStaff: async (payload: { name: string; role: string; phone: string; wage_type: any; wage_amount_paise: number; joining_date?: string }) => {
-    const s = await shopReady();
-    return ledger.createStaff(s.id, payload);
-  },
-  updateStaff: async (id: string, payload: any) => {
-    const s = await shopReady();
-    return ledger.updateStaff(s.id, id, payload);
-  },
-  recordStaffRecord: async (payload: any) => {
-    const s = await shopReady();
-    return ledger.recordStaffRecord(s.id, payload);
-  },
   getPolishing: async (filter?: { from?: string; to?: string }) => {
     const s = await shopReady();
     return compute.getPolishingSummary(s.id, filter);
@@ -857,46 +731,6 @@ export const api = {
   getStockProductionAnalysis: async (dateRange?: { from?: string; to?: string }) => {
     const s = await shopReady();
     return compute.getStockProductionAnalysis(s.id, dateRange);
-  },
-
-  // ---------- Own looms ----------
-  getLooms: async (range?: { from?: string; to?: string }) => {
-    const s = await shopReady();
-    return compute.getLoomsSummary(s.id, range);
-  },
-  getLoomLogs: async (loomId?: string, includeVoided = false) => {
-    await shopReady();
-    return cache.loomLogs()
-      .filter(l => (!loomId || l.loom_id === loomId) && (includeVoided || l.status !== 'VOID'))
-      .sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
-  },
-  createLoom: async (payload: ledger.LoomPayload) => {
-    const s = await shopReady();
-    return ledger.createLoom(s.id, payload);
-  },
-  updateLoom: async (id: string, payload: ledger.LoomPayload) => {
-    const s = await shopReady();
-    return ledger.updateLoom(s.id, id, payload);
-  },
-  setLoomStatus: async (id: string, status: Parameters<typeof ledger.setLoomStatus>[2], payload?: { date?: string; reason?: string | null }) => {
-    const s = await shopReady();
-    return ledger.setLoomStatus(s.id, id, status, payload);
-  },
-  retireLoom: async (id: string, reason: string) => {
-    const s = await shopReady();
-    return ledger.retireLoom(s.id, id, reason);
-  },
-  addLoomLog: async (payload: ledger.LoomLogPayload) => {
-    const s = await shopReady();
-    return ledger.addLoomLog(s, payload);
-  },
-  markLoomAttendance: async (date: string, marks: Parameters<typeof ledger.markLoomAttendance>[2]) => {
-    const s = await shopReady();
-    return ledger.markLoomAttendance(s.id, date, marks);
-  },
-  voidLoomLog: async (id: string, reason: string) => {
-    const s = await shopReady();
-    return ledger.voidLoomLog(s.id, id, reason);
   },
 
   // ---------- Tally & HSN Balance ----------
@@ -1035,21 +869,6 @@ export const api = {
   receivePolish: async (batchId: string, payload: Parameters<typeof ledger.receivePolish>[2]) => {
     const s = await shopReady();
     return ledger.receivePolish(s.id, batchId, payload);
-  },
-
-  // ---------- GST network ----------
-  gstinAvailability: (gstin: string) => network.gstinAvailability(gstin),
-  getReceivedBills: async () => {
-    const s = await shopReady();
-    return network.listReceivedBills(s);
-  },
-  importReceivedBill: async (r: network.ReceivedBill) => {
-    const s = await shopReady();
-    return ledger.importReceivedBill(s, r);
-  },
-  dismissReceivedBill: async (id: string, dismissed = true) => {
-    const s = await shopReady();
-    return network.setReceivedDismissed(s, id, dismissed);
   },
 
   // ---------- Smart entry checks ----------

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Inbox } from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { EntryIssue } from '@yorbalance/shared';
 import { api } from '../../lib/api';
 import { useLive } from '../../lib/useLiveData';
@@ -11,25 +10,15 @@ const SEV: Record<EntryIssue['severity'], { label: string; cls: string }> = {
   low: { label: 'Note', cls: 'bg-slate-100 text-slate-700 border-slate-200' }
 };
 
-/** Dashboard: problems found in the shop's own entries, and supplier bills waiting to be added. */
+/** Dashboard: problems found in the shop's own entries. */
 export const EntryChecksCard: React.FC = () => {
   const { data: issues } = useLive(() => api.getEntryIssues(), []);
-  const { data: received } = useLive(() => api.getReceivedBills().catch(() => []), []);
   const [all, setAll] = useState(false);
-  const waiting = (received ?? []).filter(r => !r.matched_bill_id && !r.cancelled && !r.dismissed).length;
   const list = issues ?? [];
   const shown = all ? list : list.slice(0, 4);
 
   return (
     <section className="space-y-3" aria-labelledby="checks-h">
-      {waiting > 0 && (
-        <Link to="/received-bills" className="flex items-center justify-between gap-3 rounded-2xl border border-indigo-300 bg-indigo-50 px-4 py-3">
-          <span className="flex items-center gap-2 font-semibold text-indigo-900">
-            <Inbox className="w-5 h-5" /> {waiting} bill{waiting > 1 ? 's' : ''} from your suppliers on YorLedger
-          </span>
-          <span className="text-sm font-bold text-indigo-800">Add to purchases →</span>
-        </Link>
-      )}
       <div className="rounded-2xl border border-slate-200 bg-white p-4">
         <div className="flex items-center justify-between gap-2">
           <h2 id="checks-h" className="text-lg font-bold text-slate-900">Check these entries</h2>

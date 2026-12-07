@@ -88,7 +88,6 @@ test('registration creates a PENDING shop + user together; cannot self-approve',
   const db = as(uid);
   const ok = db.batch();
   ok.set(db.doc('shops/sN'), { ...shop(uid, 'PENDING'), gstin: '36AAACM8401P1Z5' });
-  ok.set(db.doc('gstinRegistry/36AAACM8401P1Z5'), { shop_id: 'sN', owner_uid: uid, shop_name: 'N', created_at: now });
   ok.set(db.doc(`users/${uid}`), { shop_id: 'sN', role: 'OWNER', email: 'n@x.in', created_at: now });
   ok.set(db.doc('adminNotifications/n1'), { kind: 'SHOP_REGISTERED', shop_id: 'sN', shop_name: 'N', owner_uid: uid, read_at: null, created_at: now });
   await assertSucceeds(ok.commit());
@@ -302,7 +301,6 @@ test('new user without profile, profile without shopId, first shop creation, and
   const firstShopDb = as('first-shop-uid');
   const batch = firstShopDb.batch();
   batch.set(firstShopDb.doc('shops/sFirst'), { ...shop('first-shop-uid', 'PENDING'), gstin: '29AAACB1234C1Z5' });
-  batch.set(firstShopDb.doc('gstinRegistry/29AAACB1234C1Z5'), { shop_id: 'sFirst', owner_uid: 'first-shop-uid', created_at: now });
   batch.set(firstShopDb.doc('users/first-shop-uid'), { shop_id: 'sFirst', role: 'OWNER', email: 'first@x.in', created_at: now });
   await assertSucceeds(batch.commit());
 
@@ -310,79 +308,43 @@ test('new user without profile, profile without shopId, first shop creation, and
   await assertSucceeds(as(ADMIN, { admin: true, adminRole: 'super_admin' }).collection('shops').get());
 });
 
-// ---------------- own looms & loom log ----------------
+// ---------------- adminInvites/adminMembers ----------------
 
-test('looms: valid shape only, owner only, never hard-deleted', async () => {
-  const db = as(A);
-  const loom = { loom_no: '1', loom_type: 'HANDLOOM', status: 'IDLE', operation: 'IN_HOUSE', wage_type: 'DAILY', wage_rate_paise: 60000, created_at: now };
-  await assertSucceeds(db.doc('shops/sA/looms/L1').set(loom));
-  await assertFails(db.doc('shops/sA/looms/L2').set({ ...loom, status: 'BROKEN' }));
-  await assertFails(db.doc('shops/sA/looms/L3').set({ ...loom, loom_no: '' }));
-  await assertFails(as(B).doc('shops/sA/looms/L4').set(loom));
-  await assertSucceeds(db.doc('shops/sA/looms/L1').update({ status: 'REPAIR', operation: 'RENTED_OUT' }));
-  await assertFails(db.doc('shops/sA/looms/L1').delete());
-  await assertFails(as(P).doc('shops/sP/looms/L1').set(loom));
-});
+test('adminInvites: create invite, accept as verified email, reject wrong/unverified/expired/reused', async () => {
+  const superAdmin = as(ADMIN, { admin: true, adminRole: 'super_admin', email: 'super@x.in', email_verified: true });
+  const invitedEmail = 'staff@shop.in';
+  await assertSucceeds(superAdmin.doc(`adminInvites/${invitedEmail}`).set({
+    email: invitedEmail, role: 'support', invited_by_uid: ADMIN, created_at: now
+  }));
 
-test('loom log is append-only: create ACTIVE, then only void with a reason', async () => {
-  const db = as(A);
-  const log = { loom_id: 'L1', loom_no: '1', kind: 'OUTPUT', date: now, status: 'ACTIVE', sarees: 6, output_grams: 4850, created_at: now };
-  await assertSucceeds(db.doc('shops/sA/loomLogs/g1').set(log));
-  await assertFails(db.doc('shops/sA/loomLogs/g2').set({ ...log, status: 'VOID' }));
-  await assertFails(db.doc('shops/sA/loomLogs/g3').set({ ...log, kind: 'GIFT' }));
-  await assertFails(db.doc('shops/sA/loomLogs/g1').update({ sarees: 60 }));
-  await assertFails(db.doc('shops/sA/loomLogs/g1').update({ status: 'VOID' }));
-  await assertFails(db.doc('shops/sA/loomLogs/g1').update({ status: 'VOID', void_reason: 'typo', sarees: 1 }));
-  await assertSucceeds(db.doc('shops/sA/loomLogs/g1').update({ status: 'VOID', void_reason: 'typo', voided_at: now, voided_by: A }));
-  await assertFails(db.doc('shops/sA/loomLogs/g1').update({ status: 'ACTIVE', void_reason: 'undo' }));
-  await assertFails(db.doc('shops/sA/loomLogs/g1').delete());
-  await assertFails(as(B).doc('shops/sA/loomLogs/g1').get());
-});
+  // Wrong email & unverified email are denied
+  const wrongUser = as('wrong-uid', { email: 'other@shop.in', email_verified: true });
+  await assertFails(wrongUser.doc(`adminInvites/${invitedEmail}`).get());
+  await assertFails(wrongUser.doc('adminMembers/wrong-uid').set({ uid: 'wrong-uid', email: 'other@shop.in', role: 'support' }));
 
-// ---------------- GST network: one GSTIN one shop, bills reach the buyer ----------------
+  const unverifiedUser = as('unverified-uid', { email: invitedEmail, email_verified: false });
+  await assertFails(unverifiedUser.doc(`adminInvites/${invitedEmail}`).get());
+  await assertFails(unverifiedUser.doc('adminMembers/unverified-uid').set({ uid: 'unverified-uid', email: invitedEmail, role: 'support' }));
 
-const GA = '37AAACH7409R1Z0', GB = '33AABCK1234M1ZR';
+  // Invited verified user accepts invite and marks it used in a batch
+  const invitedDb = as('invited-uid', { email: invitedEmail, email_verified: true });
+  await assertSucceeds(invitedDb.doc(`adminInvites/${invitedEmail}`).get());
+  const acceptBatch = invitedDb.batch();
+  acceptBatch.set(invitedDb.doc('adminMembers/invited-uid'), { uid: 'invited-uid', email: invitedEmail, role: 'support', active: true });
+  acceptBatch.update(invitedDb.doc(`adminInvites/${invitedEmail}`), { used_at: now, used_by_uid: 'invited-uid' });
+  await assertSucceeds(acceptBatch.commit());
 
-test('a GSTIN can be registered by one shop only', async () => {
-  await env.withSecurityRulesDisabled(async ctx => {
-    await ctx.firestore().doc(`gstinRegistry/${GA}`).set({ shop_id: 'sA', owner_uid: A, created_at: now });
-  });
-  const db = as('dup-owner');
-  const b = db.batch();
-  b.set(db.doc('shops/sDup'), shop('dup-owner', 'PENDING')); // same GSTIN as shop A
-  b.set(db.doc(`gstinRegistry/${GA}`), { shop_id: 'sDup', owner_uid: 'dup-owner', created_at: now });
-  await assertFails(b.commit());
-  const noLock = db.batch();
-  noLock.set(db.doc('shops/sNoLock'), { ...shop('dup-owner', 'PENDING'), gstin: '27AAACR5055K1Z5' });
-  await assertFails(noLock.commit());
-  await assertSucceeds(as('anyone').doc(`gstinRegistry/${GA}`).get());
-  await assertFails(as('anyone').collection('gstinRegistry').get());
-});
+  // Reused invite is denied
+  const secondUid = as('second-uid', { email: invitedEmail, email_verified: true });
+  await assertFails(secondUid.doc('adminMembers/second-uid').set({ uid: 'second-uid', email: invitedEmail, role: 'support' }));
 
-test('a sale bill copy reaches the buyer GSTIN; only the buyer sees and imports it', async () => {
-  await env.withSecurityRulesDisabled(async ctx => {
-    const db = ctx.firestore();
-    await db.doc('shops/sB').set({ ...shop(B), gstin: GB, state_code: '33' });
-    await db.doc(`users/${A}`).set({ shop_id: 'sA', role: 'OWNER', email: 'a@x.in', created_at: now });
-    await db.doc(`users/${B}`).set({ shop_id: 'sB', role: 'OWNER', email: 'b@x.in', created_at: now });
-  });
-  const copy = { bill_id: 'b1', buyer_gstin: GB, seller_shop_id: 'sA', seller_owner_uid: A, seller_gstin: GA, seller_name: 'Shop A',
-    invoice_no: 1, bill_date: now, items: [], grand_total: 210000, imported_bill_id: null, cancelled: false, created_at: now };
-  const seller = as(A);
-  await assertSucceeds(seller.doc(`gstinInbox/${GB}/bills/sA_b1`).set(copy));
-  await assertFails(seller.doc(`gstinInbox/${GB}/bills/sA_b2`).set({ ...copy, bill_id: 'b2', seller_gstin: GB })); // fake seller GSTIN
-  await assertFails(seller.doc(`gstinInbox/${GB}/bills/sX_b1`).set(copy)); // id must match shop + bill
-  await assertFails(as(B).doc(`gstinInbox/${GA}/bills/sB_b9`).set({ ...copy, seller_shop_id: 'sA', bill_id: 'b9', buyer_gstin: GA })); // not B's shop
-
-  const buyer = as(B);
-  await assertSucceeds(buyer.collection(`gstinInbox/${GB}/bills`).get());
-  await assertSucceeds(buyer.doc(`gstinInbox/${GB}/bills/sA_b1`).update({ imported_bill_id: 'pb1', imported_shop_id: 'sB', imported_at: now }));
-  await assertFails(buyer.doc(`gstinInbox/${GB}/bills/sA_b1`).update({ grand_total: 1 }));
-  await assertFails(as('stranger').collection(`gstinInbox/${GB}/bills`).get());
-  await assertFails(as(A).collection(`gstinInbox/${GB}/bills`).get()); // seller cannot list the buyer's inbox
-  await assertSucceeds(seller.doc(`gstinInbox/${GB}/bills/sA_b1`).update({ cancelled: true, cancelled_at: now }));
-  await assertFails(seller.doc(`gstinInbox/${GB}/bills/sA_b1`).update({ grand_total: 1 }));
-  await assertFails(seller.doc(`gstinInbox/${GB}/bills/sA_b1`).delete());
+  // Expired invite is denied
+  const expEmail = 'expired@shop.in';
+  await assertSucceeds(superAdmin.doc(`adminInvites/${expEmail}`).set({
+    email: expEmail, role: 'viewer', expires_at: new Date(Date.now() - 60_000), created_at: now
+  }));
+  const expUser = as('exp-uid', { email: expEmail, email_verified: true });
+  await assertFails(expUser.doc('adminMembers/exp-uid').set({ uid: 'exp-uid', email: expEmail, role: 'viewer' }));
 });
 
 // ---------------- admin team: super admin email, trustees, members ----------------

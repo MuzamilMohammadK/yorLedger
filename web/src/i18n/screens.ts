@@ -6,7 +6,6 @@ export const screensEn = {
   nav_parties: 'Parties',
   nav_new_bill: 'New bill',
   nav_dues: "Dues",
-  nav_received: "Bills received",
   nav_more: 'More',
   nav_history: "History",
   nav_stock: "Stock & Production",
@@ -103,7 +102,7 @@ export type ScreenKey = keyof typeof screensEn;
 type D = Partial<Record<ScreenKey, string>>;
 
 export const screensTe: D = {
-  nav_home: "డాష్‌బోర్డ్", nav_parties: 'పార్టీలు', nav_new_bill: 'కొత్త బిల్లు', nav_dues: "బాకీలు", nav_received: "వచ్చిన బిల్లులు", nav_more: 'మరిన్ని',
+  nav_home: "డాష్‌బోర్డ్", nav_parties: 'పార్టీలు', nav_new_bill: 'కొత్త బిల్లు', nav_dues: "బాకీలు", nav_more: 'మరిన్ని',
   nav_history: "చరిత్ర", nav_reports: "రిపోర్టులు & జీఎస్టీ", nav_settings: 'సెట్టింగ్స్', logout: 'లాగ్ అవుట్', language: 'భాష',
   alerts: 'హెచ్చరికలు', no_alerts: 'హెచ్చరికలు లేవు', alert_approved: 'మీ షాప్ ఆమోదించబడింది. బిల్లింగ్ మొదలుపెట్టండి.',
   alert_rejected: 'మీ షాప్‌లో మార్పులు కావాలి: {reason}', alert_collect: '{party} నుండి {amount} వసూలు చేయండి', alert_pay: '{party}కు {amount} చెల్లించండి',
@@ -139,7 +138,7 @@ export const screensTe: D = {
 };
 
 export const screensTa: D = {
-  nav_home: "டாஷ்போர்டு", nav_parties: 'நபர்கள்', nav_new_bill: 'புதிய பில்', nav_dues: "நிலுவைகள்", nav_received: "வந்த பில்கள்", nav_more: 'மேலும்',
+  nav_home: "டாஷ்போர்டு", nav_parties: 'நபர்கள்', nav_new_bill: 'புதிய பில்', nav_dues: "நிலுவைகள்", nav_more: 'மேலும்',
   nav_history: "வரலாறு", nav_reports: "அறிக்கைகள் & ஜிஎஸ்டி", nav_settings: 'அமைப்புகள்', logout: 'வெளியேறு', language: 'மொழி',
   alerts: 'அறிவிப்புகள்', no_alerts: 'அறிவிப்புகள் இல்லை', alert_approved: 'உங்கள் கடை அங்கீகரிக்கப்பட்டது. பில் போடத் தொடங்குங்கள்.',
   alert_rejected: 'உங்கள் கடையில் மாற்றம் தேவை: {reason}', alert_collect: '{party} இடம் {amount} வசூலிக்கவும்', alert_pay: '{party} க்கு {amount} செலுத்தவும்',
@@ -175,7 +174,7 @@ export const screensTa: D = {
 };
 
 export const screensKn: D = {
-  nav_home: "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್", nav_parties: 'ಪಾರ್ಟಿಗಳು', nav_new_bill: 'ಹೊಸ ಬಿಲ್', nav_dues: "ಬಾಕಿಗಳು", nav_received: "ಬಂದ ಬಿಲ್‌ಗಳು", nav_more: 'ಇನ್ನಷ್ಟು',
+  nav_home: "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್", nav_parties: 'ಪಾರ್ಟಿಗಳು', nav_new_bill: 'ಹೊಸ ಬಿಲ್', nav_dues: "ಬಾಕಿಗಳು", nav_more: 'ಇನ್ನಷ್ಟು',
   nav_history: "ಇತಿಹಾಸ", nav_reports: "ವರದಿಗಳು & ಜಿಎಸ್‌ಟಿ", nav_settings: 'ಸೆಟ್ಟಿಂಗ್ಸ್', logout: 'ಲಾಗ್ ಔಟ್', language: 'ಭಾಷೆ',
   alerts: 'ಎಚ್ಚರಿಕೆಗಳು', no_alerts: 'ಎಚ್ಚರಿಕೆಗಳಿಲ್ಲ', alert_approved: 'ನಿಮ್ಮ ಅಂಗಡಿ ಅನುಮೋದನೆಯಾಗಿದೆ. ಬಿಲ್ ಮಾಡಲು ಶುರು ಮಾಡಿ.',
   alert_rejected: 'ನಿಮ್ಮ ಅಂಗಡಿಗೆ ಬದಲಾವಣೆ ಬೇಕು: {reason}', alert_collect: '{party} ಅವರಿಂದ {amount} ವಸೂಲಿ ಮಾಡಿ', alert_pay: '{party} ಅವರಿಗೆ {amount} ಪಾವತಿಸಿ',
@@ -211,7 +210,7 @@ export const screensKn: D = {
 };
 
 export const screensHi: D = {
-  nav_home: "डैशबोर्ड", nav_parties: 'पार्टियाँ', nav_new_bill: 'नया बिल', nav_dues: "बकाया", nav_received: "आए हुए बिल", nav_more: 'और',
+  nav_home: "डैशबोर्ड", nav_parties: 'पार्टियाँ', nav_new_bill: 'नया बिल', nav_dues: "बकाया", nav_more: 'और',
   nav_history: "इतिहास", nav_reports: "रिपोर्ट और जीएसटी", nav_settings: 'सेटिंग्स', logout: 'लॉग आउट', language: 'भाषा',
   alerts: 'सूचनाएँ', no_alerts: 'कोई सूचना नहीं', alert_approved: 'आपकी दुकान मंज़ूर हो गई। बिल बनाना शुरू करें।',
   alert_rejected: 'आपकी दुकान में बदलाव चाहिए: {reason}', alert_collect: '{party} से {amount} लेना है', alert_pay: '{party} को {amount} देना है',

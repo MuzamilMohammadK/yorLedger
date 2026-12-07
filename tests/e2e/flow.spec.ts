@@ -279,4 +279,11 @@ test('complete shop journey', async ({ browser }, info) => {
     await expect(dialog).not.toContainText('IGST 12%'); // snapshot unchanged
     await snap(owner, 'sale-after-settings');
   });
+
+  await test.step('17. stock & looms sync and zero permission errors', async () => {
+    await owner.goto('/#/stock');
+    await expect(owner.getByRole('heading').first()).toBeVisible();
+    await snap(owner, 'stock');
+    expect(diag.permissionErrors, 'Firestore Missing or insufficient permissions errors detected').toEqual([]);
+  });
 });

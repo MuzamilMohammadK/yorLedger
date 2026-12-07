@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Home, Users, Plus, Wallet, Menu, ScrollText, BarChart3, Settings, LogOut, Bell, Languages, BookOpen, Boxes, PanelLeftClose, PanelLeftOpen, Inbox } from 'lucide-react';
+import { Home, Users, Plus, Wallet, Menu, ScrollText, BarChart3, Settings, LogOut, Bell, Languages, BookOpen, Boxes, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { BillKind, Party, AdminAnnouncementConfig, formatPaiseToINR } from '@yorbalance/shared';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
@@ -41,7 +41,6 @@ const NAV = [
   { to: '/ledger', key: 'nav_ledger', icon: BookOpen },
   { to: '/history', key: 'nav_history', icon: ScrollText },
   { to: '/dues', key: 'nav_dues', icon: Wallet },
-  { to: '/received-bills', key: 'nav_received', icon: Inbox },
   { to: '/stock', key: 'nav_stock', icon: Boxes },
   { to: '/reports', key: 'nav_reports', icon: BarChart3 },
   { to: '/settings', key: 'nav_settings', icon: Settings }
@@ -158,7 +157,8 @@ export const AppShell: React.FC = () => {
           </button>
           {NAV.map(({ to, key, icon: Icon }) => (
             <NavLink key={to} to={to} title={t(key)} className={navCls}>
-              <Icon className="w-4 h-4 shrink-0" />{!sidebarCollapsed && <span className="truncate">{t(key)}</span>}
+              <Icon className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate flex-1">{t(key)}</span>}
             </NavLink>
           ))}
           <div className="mt-auto space-y-2 pt-2 border-t border-slate-100">
@@ -284,7 +284,9 @@ export const AppShell: React.FC = () => {
         <Sheet title={t('nav_more')} onClose={() => setMoreOpen(false)}>
           <div className="p-4 space-y-2">
             {EXTRA.map(({ to, key, icon: Icon }) => (
-              <NavLink key={to} to={to} onClick={() => setMoreOpen(false)} className={navCls}><Icon className="w-5 h-5" /> {t(key)}</NavLink>
+              <NavLink key={to} to={to} onClick={() => setMoreOpen(false)} className={navCls}>
+                <Icon className="w-5 h-5" /> <span className="flex-1">{t(key)}</span>
+              </NavLink>
             ))}
             <p className="pt-3 text-base font-semibold text-slate-600 flex items-center gap-2"><Languages className="w-5 h-5" /> {t('language')}</p>
             {langPicker}

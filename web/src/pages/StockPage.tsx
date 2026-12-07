@@ -1,21 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Boxes, Package, Scale, Scissors, Factory, Users, Brush, BarChart3, RefreshCw } from 'lucide-react';
-import { OwnLoomRegister, loomStatusCounts } from '@yorbalance/shared';
+import { Boxes, Package, Brush, BarChart3, RefreshCw } from 'lucide-react';
 import { useLive } from '../lib/useLiveData';
 import { api } from '../lib/api';
 import { todayIST } from '../lib/data/util';
 import { StockTallyView } from '../components/stock/StockTallyView';
-import { RawMaterialsView } from '../components/stock/RawMaterialsView';
-import { WeaversLoomsView } from '../components/stock/WeaversLoomsView';
-import { LoomsView } from '../components/stock/LoomsView';
-import { StaffView } from '../components/stock/StaffView';
 import { PolishingView } from '../components/stock/PolishingView';
 import { StockAnalyticsView } from '../components/stock/StockAnalyticsView';
 import { TallySection } from '../components/tally/TallySection';
 
-type Tab = 'hsn_tally' | 'tally' | 'materials' | 'weavers' | 'looms' | 'staff' | 'polishing' | 'analytics';
-const TABS: Tab[] = ['hsn_tally', 'tally', 'materials', 'weavers', 'looms', 'staff', 'polishing', 'analytics'];
+type Tab = 'hsn_tally' | 'tally' | 'polishing' | 'analytics';
+const TABS: Tab[] = ['hsn_tally', 'tally', 'polishing', 'analytics'];
 
 export const StockPage: React.FC = () => {
   const [params, setParams] = useSearchParams();
@@ -27,7 +22,7 @@ export const StockPage: React.FC = () => {
     if (rawTab && !TABS.includes(rawTab as Tab)) setParams({}, { replace: true });
   }, [rawTab, setParams]);
 
-  // Polishing, analysis and loom work use one date range (this month by default).
+  // Polishing and analysis use one date range (this month by default).
   const now = new Date();
   const firstOfMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
   const [dateFilter, setDateFilter] = useState({ from: firstOfMonth, to: todayIST() });
@@ -36,11 +31,6 @@ export const StockPage: React.FC = () => {
   const reload = () => setTick(t => t + 1);
 
   const { data: tallyData } = useLive(() => api.getStockTally(), [tick]);
-  const { data: rawMaterialsData } = useLive(() => api.getRawMaterials(), [tick]);
-  const { data: weaversData } = useLive(() => api.getWeavers(), [tick]);
-  const { data: ownLoomsData } = useLive(() => api.getOwnLooms(), [tick]);
-  const { data: loomsData } = useLive(() => api.getLooms(dateFilter), [dateFilter.from, dateFilter.to, tick]);
-  const { data: staffData } = useLive(() => api.getStaff(), [tick]);
   const { data: polishingData } = useLive(
     () => api.getPolishing(dateFilter),
     [dateFilter.from, dateFilter.to, tick]
@@ -51,24 +41,10 @@ export const StockPage: React.FC = () => {
   );
 
   const tally = tallyData ?? [];
-  const rawMaterials = rawMaterialsData ?? [];
-  const weavers = weaversData ?? [];
-  const looms = loomsData ?? [];
-  const staff = staffData ?? [];
-
-  // When individual looms exist they are the source of the own-loom register counts.
-  const ownLooms: OwnLoomRegister | null = useMemo(() => {
-    if (!looms.length) return ownLoomsData ?? null;
-    return { id: 'looms', shop_id: '', updated_at: new Date().toISOString(), ...loomStatusCounts(looms.map(r => r.loom)) };
-  }, [looms, ownLoomsData]);
 
   const tabs: Array<{ id: Tab; label: string; icon: typeof Package; count?: number }> = [
     { id: 'hsn_tally', label: 'Tally & HSN', icon: Boxes },
     { id: 'tally', label: 'Finished Stock', icon: Package, count: tally.length },
-    { id: 'materials', label: 'Raw Materials', icon: Scale, count: rawMaterials.length },
-    { id: 'weavers', label: 'Weavers', icon: Scissors, count: weavers.length },
-    { id: 'looms', label: 'Own Looms', icon: Factory, count: looms.length },
-    { id: 'staff', label: 'Staff & Attendance', icon: Users, count: staff.length },
     { id: 'polishing', label: 'Polishing', icon: Brush, count: polishingData?.totals.pending_sarees },
     { id: 'analytics', label: 'Stock Analysis', icon: BarChart3 }
   ];
@@ -81,7 +57,7 @@ export const StockPage: React.FC = () => {
             <div>
               <h1 className="text-2xl font-black text-slate-900 tracking-tight">Stock &amp; Production</h1>
               <p className="text-xs font-semibold text-slate-500">
-                Tally &amp; HSN, finished sarees, yarn, weavers, own looms, staff and polishing
+                Tally &amp; HSN, finished sarees, polishing and stock analysis
               </p>
             </div>
           </div>
@@ -134,40 +110,6 @@ export const StockPage: React.FC = () => {
 
         {tab === 'tally' && (
           <StockTallyView items={tally} onRefresh={reload} />
-        )}
-
-        {tab === 'materials' && (
-          <RawMaterialsView
-            materials={rawMaterials}
-            weavers={weavers.map(w => w.weaver)}
-            onRefresh={reload}
-          />
-        )}
-
-        {tab === 'weavers' && (
-          <WeaversLoomsView
-            weavers={weavers}
-            ownLooms={ownLooms}
-            rawMaterials={rawMaterials}
-            onRefresh={reload}
-            individualLooms={looms.length}
-            onOpenLooms={() => setTab('looms')}
-          />
-        )}
-
-        {tab === 'looms' && (
-          <LoomsView
-            looms={looms}
-            weavers={weavers.map(w => w.weaver)}
-            rawMaterials={rawMaterials}
-            range={dateFilter}
-            onRangeChange={setDateFilter}
-            onRefresh={reload}
-          />
-        )}
-
-        {tab === 'staff' && (
-          <StaffView staff={staff} onRefresh={reload} />
         )}
 
         {tab === 'polishing' && (

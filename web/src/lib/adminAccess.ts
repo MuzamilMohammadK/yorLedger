@@ -4,7 +4,7 @@
 //  3. adminMembers/{uid}                           -> its role (added from the portal)
 //  4. adminInvites/{email} for this verified email -> turned into adminMembers/{uid} on first sign-in
 // firestore.rules checks the same sources, so the UI and the backend agree.
-import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
 import {
   AdminRole, isAdminRole, isSuperAdminEmail, strongestRole, invitableRoles, SUPER_ADMIN_EMAIL
 } from '@yorbalance/shared';
@@ -13,9 +13,12 @@ import { auth, db } from './firebase';
 export async function resolveAdminRole(forceRefresh = false): Promise<AdminRole | null> {
   const u = auth.currentUser;
   if (!u) return null;
-  const tok = await u.getIdTokenResult(forceRefresh);
+  let tok = await u.getIdTokenResult(forceRefresh);
+  if (u.emailVerified === true && tok.claims.email_verified !== true) {
+    tok = await u.getIdTokenResult(true);
+  }
   const email = (u.email ?? '').toLowerCase();
-  const verified = u.emailVerified === true || tok.claims.email_verified === true;
+  const verified = tok.claims.email_verified === true;
 
   const fromEmail: AdminRole | null = isSuperAdminEmail(email, verified) ? 'super_admin' : null;
   const fromClaim: AdminRole | null = tok.claims.admin === true
@@ -32,22 +35,31 @@ export async function resolveAdminRole(forceRefresh = false): Promise<AdminRole 
 
   // Accept a pending invite (only for a verified email, so nobody can claim someone else's invite).
   if (verified && email) {
+    const invitePath = `adminInvites/${email}`;
     try {
       const inv = await getDoc(doc(db, 'adminInvites', email));
-      if (inv.exists() && isAdminRole(inv.data().role)) {
-        await setDoc(doc(db, 'adminMembers', u.uid), {
+      const invData = inv.exists() ? inv.data() : null;
+      const expired = invData?.expires_at?.toMillis ? invData.expires_at.toMillis() <= Date.now() : false;
+      if (invData && !invData.used_at && !expired && isAdminRole(invData.role)) {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'adminMembers', u.uid), {
           uid: u.uid,
           email,
-          role: inv.data().role,
-          invited_by_uid: inv.data().invited_by_uid ?? null,
-          invited_by_email: inv.data().invited_by_email ?? null,
+          role: invData.role,
+          invited_by_uid: invData.invited_by_uid ?? null,
+          invited_by_email: invData.invited_by_email ?? null,
           active: true,
           joined_at: serverTimestamp()
         });
-        return inv.data().role as AdminRole;
+        batch.update(doc(db, 'adminInvites', email), {
+          used_at: serverTimestamp(),
+          used_by_uid: u.uid
+        });
+        await batch.commit();
+        return invData.role as AdminRole;
       }
     } catch (e) {
-      console.warn('Could not accept admin invite', e);
+      console.warn('Could not accept admin invite', { path: invitePath, uid: u.uid }, e);
     }
   }
   return null;

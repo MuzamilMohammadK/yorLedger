@@ -42,13 +42,9 @@ import {
   UpdateGSTSettingsPayload,
   PaymentStatus,
   StockItemSummary,
-  RawMaterialSummary,
-  WeaverAccountSummary,
-  StaffSummary,
   PolishingBatch,
   PolishingPersonSummary,
   StockProductionAnalysis
-  , computeWeaverWagesDue, computeLoomAccount, LoomAccount
 } from '@yorbalance/shared';
 import { calculateSummary, calculateCharts } from './analytics';
 import { cache } from './cache';
@@ -243,10 +239,6 @@ export const compute = {
       const allPhones = [p.phone, ...(p.additional_phones || [])].join(' ');
       partyPhoneMap.set(p.id, allPhones);
     });
-    cache.weavers().forEach(w => {
-      const allPhones = [w.phone, ...(w.additional_phones || [])].join(' ');
-      partyPhoneMap.set(w.id, allPhones);
-    });
 
     if (options?.partyId) {
       txs = txs.filter(t => t.party_id === options.partyId && t.type !== 'JOB_WORK');
@@ -308,10 +300,6 @@ export const compute = {
     parties.forEach(p => {
       const allPhones = [p.phone, ...(p.additional_phones || [])].join(' ');
       partyPhoneMap.set(p.id, allPhones);
-    });
-    cache.weavers().forEach(w => {
-      const allPhones = [w.phone, ...(w.additional_phones || [])].join(' ');
-      partyPhoneMap.set(w.id, allPhones);
     });
 
     const filterByDate = (dateStr: string) => {
@@ -619,10 +607,6 @@ export const compute = {
     parties.forEach(p => {
       const allPhones = [p.phone, ...(p.additional_phones || [])].join(' ');
       partyPhoneMap.set(p.id, allPhones);
-    });
-    cache.weavers().forEach(w => {
-      const allPhones = [w.phone, ...(w.additional_phones || [])].join(' ');
-      partyPhoneMap.set(w.id, allPhones);
     });
 
     const duesList: DueRecord[] = [];
@@ -1381,19 +1365,7 @@ export const compute = {
       }
     }
 
-    // 4. Weaver receipts (Produced finished sarees)
-    for (const tx of cache.weaverTx()) {
-      if (tx.status === 'VOID') continue;
-      if (tx.action_type === 'RECEIVE' && tx.sarees_count) {
-        const name = tx.finished_item_name || 'Silk Saree';
-        const entry = getOrInit(name);
-        if (entry) {
-          entry.produced += tx.sarees_count;
-        }
-      }
-    }
-
-    // 5. Polishing batches
+    // 4. Polishing batches
     for (const p of cache.rawPolishing()) {
       if (p.record_status === 'VOID' || p.entry_kind === 'PAYMENT') continue;
       const name = p.item_name || 'Silk Saree';
@@ -1630,26 +1602,6 @@ export const compute = {
       }
     }
 
-    // Weaver production
-    for (const tx of cache.weaverTx()) {
-      if (tx.action_type === 'RECEIVE' && tx.sarees_count) {
-        const itName = tx.finished_item_name || 'Silk Saree';
-        if (itName.trim().toLowerCase() !== targetKey) continue;
-        rows.push({
-          id: tx.id,
-          date: tx.date,
-          type: 'PRODUCTION',
-          ref_no: `WVR-${tx.weaver_name}`,
-          party_name: tx.weaver_name,
-          qty_in: tx.sarees_count,
-          qty_out: 0,
-          running_balance: 0,
-          notes: tx.notes,
-          status: 'ACTIVE'
-        });
-      }
-    }
-
     // Polishing
     for (const pol of cache.rawPolishing()) {
       if (pol.record_status === 'VOID' || pol.entry_kind === 'PAYMENT') continue;
@@ -1698,172 +1650,6 @@ export const compute = {
     }
 
     return rows;
-  },
-
-  getRawMaterialsSummary(shopId: string): RawMaterialSummary[] {
-    const mats = cache.rawMaterials();
-    const txs = cache.rawMaterialTx();
-
-    return mats.map(m => {
-      let purchased_kg = 0;
-      let issued_kg = 0;
-      let returned_kg = 0;
-      let wastage_kg = 0;
-      let sold_kg = 0;
-      let purchaseValuePaise = 0;
-
-      for (const tx of txs) {
-        if (tx.material_id !== m.id) continue;
-        if (tx.status === 'VOID') continue;
-        if (tx.tx_type === 'PURCHASE') {
-          purchased_kg += tx.qty_kg;
-          purchaseValuePaise += Math.round(tx.qty_kg * tx.rate_per_kg_paise);
-        } else if (tx.tx_type === 'ISSUE_WEAVER') issued_kg += tx.qty_kg;
-        else if (tx.tx_type === 'RETURN') returned_kg += tx.qty_kg;
-        else if (tx.tx_type === 'WASTAGE') wastage_kg += tx.qty_kg;
-        else if ((tx.tx_type as string) === 'SOLD') sold_kg += tx.qty_kg;
-      }
-
-      // Never clamp: negative stock is shown in red with a warning
-      const balance_kg = purchased_kg + returned_kg - issued_kg - wastage_kg - sold_kg;
-      const weightedRate = purchased_kg > 0 ? Math.round(purchaseValuePaise / purchased_kg) : m.unit_price_paise;
-      const stock_value_paise = Math.round(balance_kg * weightedRate);
-
-      return {
-        material: { ...m, unit_price_paise: weightedRate },
-        purchased_kg,
-        issued_kg,
-        returned_kg,
-        wastage_kg,
-        sold_kg,
-        balance_kg,
-        stock_value_paise
-      };
-    });
-  },
-
-  getWeaversSummary(shopId: string): WeaverAccountSummary[] {
-    const weavers = cache.weavers();
-    const txs = cache.weaverTx().filter(t => t.status !== 'VOID');
-    const rawTx = cache.rawMaterialTx().filter(t => t.status !== 'VOID');
-
-    return weavers.map(w => {
-      let material_issued_kg = 0;
-      let material_returned_kg = 0;
-      let wastage_kg = 0;
-      let woven_kg = 0;
-      let sarees_received = 0;
-      let wages_earned_paise = 0;
-      let wages_paid_paise = 0;
-      let advances_paise = 0;
-      let yarn_sold_paise = 0;
-
-      for (const tx of txs) {
-        if (tx.weaver_id !== w.id) continue;
-        if (tx.action_type === 'ISSUE') {
-          material_issued_kg += (tx.qty_kg || 0);
-        } else if (tx.action_type === 'RECEIVE') {
-          sarees_received += (tx.sarees_count || 0);
-          wastage_kg += (tx.wastage_kg || 0);
-          woven_kg += Number(tx.output_kg ?? 0);
-          wages_earned_paise += (tx.wage_amount_paise || 0);
-        } else if (tx.action_type === 'WAGE_PAYMENT') {
-          wages_paid_paise += (tx.payment_amount_paise || 0);
-        } else if (tx.action_type === 'ADVANCE') {
-          advances_paise += (tx.payment_amount_paise || 0);
-        } else if (tx.action_type === 'YARN_SOLD') {
-          // Yarn the weaver bought from the shop: recovered from wages, not job-work yarn.
-          yarn_sold_paise += (tx.payment_amount_paise || 0);
-        }
-      }
-
-      // Returns (leftover yarn) and write-offs are recorded on the yarn ledger.
-      for (const rtx of rawTx) {
-        if (rtx.weaver_id !== w.id) continue;
-        if (rtx.tx_type === 'RETURN') material_returned_kg += rtx.qty_kg;
-        else if (rtx.tx_type === 'WASTAGE') wastage_kg += rtx.qty_kg;
-      }
-
-      // Yarn still with the weaver = issued − returned − wastage − yarn now inside received sarees.
-      // Not clamped: a negative figure means a yarn issue was not recorded.
-      const pending_material_kg = Math.round((material_issued_kg - material_returned_kg - wastage_kg - woven_kg) * 1000) / 1000;
-      const wages_due_paise = computeWeaverWagesDue({
-        earnedPaise: wages_earned_paise,
-        advancesPaise: advances_paise,
-        paymentsPaise: wages_paid_paise,
-        yarnSoldPaise: yarn_sold_paise
-      });
-      const consumed = woven_kg + wastage_kg;
-
-      return {
-        weaver: w,
-        material_issued_kg,
-        material_returned_kg,
-        wastage_kg,
-        pending_material_kg,
-        sarees_received,
-        wages_earned_paise,
-        wages_paid_paise,
-        wages_due_paise,
-        advances_paise,
-        yarn_sold_paise,
-        over_wastage: consumed > 0 && wastage_kg / consumed > 0.03
-      };
-    });
-  },
-
-  getStaffSummary(shopId: string, month?: string): StaffSummary[] {
-    const staffList = cache.staff();
-    const records = cache.staffRecords();
-    const monthPrefix = month || todayIST().slice(0, 7); // YYYY-MM
-
-    return staffList.map(s => {
-      let total_advances_paise = 0;
-      let advances_this_month_paise = 0;
-      let paid_this_month_paise = 0;
-      // Attendance: one mark per day; the latest mark for a day wins.
-      const days = new Map<string, { at: string; status: string }>();
-
-      for (const r of records) {
-        if (r.staff_id !== s.id) continue;
-        const inMonth = r.date.startsWith(monthPrefix);
-        if (r.record_type === 'ADVANCE') {
-          total_advances_paise += (r.amount_paise || 0);
-          if (inMonth) advances_this_month_paise += (r.amount_paise || 0);
-        } else if (r.record_type === 'SALARY_PAY') {
-          if (inMonth) paid_this_month_paise += (r.amount_paise || 0);
-        } else if (r.record_type === 'ATTENDANCE' && inMonth && r.attendance_status) {
-          const prev = days.get(r.date);
-          if (!prev || prev.at <= r.created_at) days.set(r.date, { at: r.created_at, status: r.attendance_status });
-        }
-      }
-      let present = 0, half = 0, absent = 0;
-      for (const d of days.values()) {
-        if (d.status === 'PRESENT') present++;
-        else if (d.status === 'HALF_DAY') half++;
-        else absent++;
-      }
-      const days_present_this_month = present + half * 0.5;
-
-      // MONTHLY: full salary for the month. DAILY: present days × daily wage.
-      // PIECE_RATE: pieces are not tracked here, so only what was paid / advanced is shown.
-      let earned = 0;
-      if (s.wage_type === 'MONTHLY') earned = s.wage_amount_paise;
-      else if (s.wage_type === 'DAILY') earned = Math.round(days_present_this_month * s.wage_amount_paise);
-      const pending_salary_paise = earned - advances_this_month_paise - paid_this_month_paise;
-
-      return {
-        staff: s,
-        total_advances_paise,
-        days_present_this_month,
-        pending_salary_paise,
-        half_days_this_month: half,
-        absent_this_month: absent,
-        earned_this_month_paise: earned,
-        advances_this_month_paise,
-        paid_this_month_paise
-      };
-    });
   },
 
   getPolishingSummary(shopId: string, filter?: { from?: string; to?: string }) {
@@ -1921,28 +1707,11 @@ export const compute = {
 
   getStockProductionAnalysis(shopId: string, dateRange?: { from?: string; to?: string }): StockProductionAnalysis {
     const tally = this.getStockTally(shopId);
-    const rawSummary = this.getRawMaterialsSummary(shopId);
-    const weaverSummary = this.getWeaversSummary(shopId);
     const polishingSummary = this.getPolishingSummary(shopId, dateRange);
 
-    const finishedStockValue = tally.reduce((sum, t) => sum + t.stock_value_paise, 0);
-    const rawStockValue = rawSummary.reduce((sum, r) => sum + r.stock_value_paise, 0);
-    const stock_value_paise = finishedStockValue + rawStockValue;
-
+    const stock_value_paise = tally.reduce((sum, t) => sum + t.stock_value_paise, 0);
     const sarees_in_stock = tally.reduce((sum, t) => sum + t.closing_balance, 0);
     const sarees_at_polishing = polishingSummary.totals.pending_sarees;
-    // Sarees still on the looms of outside weavers and own looms, estimated from the yarn they hold
-    // divided by the shop's real average saree weight (from loom outputs). Falls back to 0.5 kg.
-    const looms = cache.looms();
-    const loomLogs = cache.loomLogs();
-    const loomAccounts = looms.map(l => computeLoomAccount(l, loomLogs));
-    const outG = loomAccounts.reduce((s2, a) => s2 + a.yarn.output_grams, 0);
-    const outN = loomAccounts.reduce((s2, a) => s2 + a.yarn.sarees, 0);
-    const avgSareeKg = outN > 0 && outG > 0 ? outG / outN / 1000 : 0.5;
-    const yarnOnLoomsKg = loomAccounts.reduce((s2, a) => s2 + Math.max(0, a.yarn.balance_grams), 0) / 1000;
-    const weaverYarnKg = weaverSummary.reduce((sum, w) => sum + Math.max(0, w.pending_material_kg), 0);
-    const sarees_with_weavers = Math.floor((weaverYarnKg + yarnOnLoomsKg) / avgSareeKg);
-    const raw_material_balance_kg = rawSummary.reduce((sum, r) => sum + r.balance_kg, 0);
 
     // Monthly trends (past 6 months)
     const months: string[] = [];
@@ -1964,14 +1733,8 @@ export const compute = {
         else if (b.kind === 'SALE' || b.kind === 'JOB_WORK') sold += count;
       }
 
-      for (const tx of cache.weaverTx()) {
-        if (tx.status === 'VOID') continue;
-        if (tx.action_type === 'RECEIVE' && tx.date.startsWith(m)) {
-          produced += (tx.sarees_count || 0);
-        }
-      }
       for (const sm of cache.rawStockMovements()) {
-        if (sm.status === 'VOID' || sm.source_type === 'WEAVER_RECEIVE') continue;
+        if (sm.status === 'VOID') continue;
         if ((sm.movement_type === 'PRODUCTION' || sm.kind === 'PRODUCTION') && String(sm.date ?? '').startsWith(m)) {
           produced += Number(sm.qty) || 0;
         }
@@ -1993,37 +1756,21 @@ export const compute = {
       sarees: p.total_sent
     }));
 
-    const raw_material_by_weaver = weaverSummary.map(w => ({
-      weaver: w.weaver.name,
-      kg: w.material_issued_kg
-    }));
-
     return {
       stock_value_paise,
       sarees_in_stock,
-      sarees_with_weavers,
+      sarees_with_weavers: 0,
       sarees_at_polishing,
-      raw_material_balance_kg,
+      raw_material_balance_kg: 0,
       monthly_comparison,
       polishing_cost_by_person,
-      raw_material_by_weaver,
-      looms_total: looms.length,
-      looms_working: looms.filter(l => l.status === 'WORKING').length,
-      looms_idle: looms.filter(l => l.status === 'IDLE').length,
-      looms_repair: looms.filter(l => l.status === 'REPAIR').length,
-      looms_rented_out: looms.filter(l => l.operation === 'RENTED_OUT').length,
-      yarn_on_looms_kg: Math.round(yarnOnLoomsKg * 1000) / 1000
+      raw_material_by_weaver: [],
+      looms_total: 0,
+      looms_working: 0,
+      looms_idle: 0,
+      looms_repair: 0,
+      looms_rented_out: 0,
+      yarn_on_looms_kg: 0
     };
-  },
-
-  /** Every own loom with its account (attendance, yarn reconciliation, wages, rent, expenses). */
-  getLoomsSummary(shopId: string, range?: { from?: string; to?: string }): Array<{ loom: ReturnType<typeof cache.looms>[number]; account: LoomAccount; all_time: LoomAccount }> {
-    const logs = cache.loomLogs();
-    return cache.looms().map(loom => ({
-      loom,
-      account: computeLoomAccount(loom, logs, range),
-      // Balances (yarn on loom, wages due, lessee due) are always all-time, not per period.
-      all_time: computeLoomAccount(loom, logs)
-    }));
   }
 };

@@ -156,14 +156,9 @@ export async function registerShop(payload: RegisterShopPayload): Promise<{ shop
   validateDocuments(uploads);
   const gstin = payload.gstin.toUpperCase().trim();
   const stateCode = validateGSTIN(gstin).stateCode ?? payload.state_code;
-  await assertGstinFree(gstin);
 
   const shopId = doc(collection(db, 'shops')).id;
   const batch = writeBatch(db);
-  // One GSTIN, one shop: firestore.rules only accept the shop together with this lock.
-  batch.set(doc(db, 'gstinRegistry', gstin), {
-    shop_id: shopId, owner_uid: fbUser.uid, shop_name: payload.shop_name.trim(), created_at: serverTimestamp()
-  });
   batch.set(shopRef(shopId), {
     owner_uid: fbUser.uid,
     gstin,
@@ -190,15 +185,6 @@ export async function registerShop(payload: RegisterShopPayload): Promise<{ shop
   return { shop: me!.shop!, user: me!.user };
 }
 
-async function assertGstinFree(gstin: string) {
-  const s = await getDoc(doc(db, 'gstinRegistry', gstin)).catch(() => null);
-  if (s?.exists()) {
-    throw new AppError(
-      'This GSTIN is already registered on YorLedger. Sign in with the account that registered it, or contact support.',
-      'GSTIN_TAKEN', { gstin: 'Already registered' }, 409);
-  }
-}
-
 /** Rejected shop corrects details / documents and goes back to PENDING (§4.3 step 12). */
 export async function resubmitShop(shopId: string, payload: ResubmitShopPayload): Promise<Shop> {
   validateShopFields(payload);
@@ -214,16 +200,6 @@ export async function resubmitShop(shopId: string, payload: ResubmitShopPayload)
     patch.gstin = payload.gstin.toUpperCase().trim();
     patch.state_code = validateGSTIN(patch.gstin as string).stateCode ?? payload.state_code;
     patch.state = stateName(patch.state_code as string);
-    const cur = await getDoc(shopRef(shopId));
-    const oldGstin = String(cur.data()?.gstin ?? '').toUpperCase();
-    if (oldGstin !== patch.gstin) {
-      await assertGstinFree(patch.gstin as string);
-      batch.set(doc(db, 'gstinRegistry', patch.gstin as string), {
-        shop_id: shopId, owner_uid: auth.currentUser!.uid, shop_name: String(payload.shop_name ?? cur.data()?.name ?? ''), created_at: serverTimestamp()
-      });
-      const old = oldGstin ? await getDoc(doc(db, 'gstinRegistry', oldGstin)).catch(() => null) : null;
-      if (old?.exists() && old.data().shop_id === shopId) batch.delete(old.ref);
-    }
   }
   if (payload.mobile !== undefined) patch.phone = normalizePhone(payload.mobile);
   if (payload.address !== undefined) patch.address = payload.address.trim();

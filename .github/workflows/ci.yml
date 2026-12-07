@@ -25,6 +25,8 @@ jobs:
         run: npm run build
       - name: Verify production CSP has no localhost or 127.0.0.1
         run: node -e "const fs = require('fs'); const html = fs.readFileSync('web/dist/index.html', 'utf8'); const fb = fs.readFileSync('firebase.json', 'utf8'); if (/127\.0\.0\.1|localhost/.test(html) || /127\.0\.0\.1|localhost/.test(fb)) { console.error('Production CSP must not contain localhost or 127.0.0.1'); process.exit(1); }"
+      - name: Verify Firestore rules test suite exists
+        run: node -e "const fs = require('fs'); if (!fs.existsSync('tests/rules/rules.test.mjs')) { console.error('Missing tests/rules/rules.test.mjs'); process.exit(1); }"
 
   # §19.2 / §19.3: Firestore rules tests and the end-to-end shop journey on the Firebase emulators.
   emulator-tests:
