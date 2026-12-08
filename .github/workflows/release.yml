@@ -112,8 +112,9 @@ jobs:
           CODE=$(( MA * 10000 + MI * 100 + PA ))
           cd web/android
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease -PversionName="$V" -PversionCode="$CODE"
+          ./gradlew --no-daemon assembleRelease bundleRelease -PversionName="$V" -PversionCode="$CODE"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/YorLedger-$V.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/YorLedger-$V.aab"
       - name: Verify APK signature
         run: |
           SIGNER=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)/apksigner
@@ -122,7 +123,11 @@ jobs:
             echo "::error::APK is not signed with the YorLedger release key"; exit 1
           fi
       - uses: actions/upload-artifact@v4
-        with: { name: out-android, path: 'YorLedger-*.apk' }
+        with:
+          name: out-android
+          path: |
+            YorLedger-*.apk
+            YorLedger-*.aab
 
   desktop:
     needs: web

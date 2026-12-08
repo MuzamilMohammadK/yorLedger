@@ -1,6 +1,6 @@
 {
   "name": "yorledger",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "private": true,
   "description": "YorLedger — ledger and billing for saree and silk shops (web, Android APK, desktop)",
   "workspaces": [
