@@ -116,7 +116,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/YorLedger-$V.apk"
       - name: Verify APK signature
         run: |
-          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)/apksigner
           "$SIGNER" verify --print-certs "YorLedger-${VERSION#v}.apk" | tee signer.txt
           if [ -n "$ANDROID_KEYSTORE_PATH" ] && ! grep -q "CN=YorLedger" signer.txt; then
             echo "::error::APK is not signed with the YorLedger release key"; exit 1

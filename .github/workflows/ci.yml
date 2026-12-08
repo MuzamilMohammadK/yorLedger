@@ -74,7 +74,7 @@ jobs:
       - run: npm ci
       - run: npm run build --workspace=shared
       - name: Firestore security rules tests
-        run: npx --yes $FIREBASE_TOOLS emulators:exec --only firestore --project demo-yorledger "node --test tests/rules/rules.test.mjs"
+        run: npx --yes "$FIREBASE_TOOLS" emulators:exec --only firestore --project demo-yorledger "node --test tests/rules/rules.test.mjs"
       - name: Build web app against the emulators
         env:
           VITE_USE_EMULATORS: 'true'
@@ -99,7 +99,7 @@ jobs:
         run: npx playwright test -c tests/e2e/playwright.party.config.ts && npx playwright test -c tests/e2e/playwright.mobile.config.ts
       - name: End-to-end shop journey (phone + desktop)
         run: >
-          npx --yes $FIREBASE_TOOLS emulators:exec --only auth,firestore --project demo-yorledger
+          npx --yes "$FIREBASE_TOOLS" emulators:exec --only auth,firestore --project demo-yorledger
           "node -e 'Promise.all([fetch(\"http://127.0.0.1:9099/\"), fetch(\"http://127.0.0.1:8080/\")]).then(() => console.log(\"Emulators ready\")).catch(e => { console.error(e); process.exit(1); })' && npx playwright test -c tests/e2e/playwright.config.ts"
       - uses: actions/upload-artifact@v4
         if: always()
