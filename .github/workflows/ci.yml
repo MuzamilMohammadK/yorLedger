@@ -5,15 +5,37 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  workflow-lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run actionlint
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash | bash -s -- latest /tmp
+          /tmp/actionlint
+
   test-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
       - run: npm ci
       - name: Check import filename casing
         run: node scripts/check-import-casing.mjs
@@ -30,7 +52,10 @@ jobs:
 
   # §19.2 / §19.3: Firestore rules tests and the end-to-end shop journey on the Firebase emulators.
   emulator-tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
     env:
       FIREBASE_TOOLS: firebase-tools@15.34.1
     steps:
@@ -39,6 +64,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -55,7 +83,18 @@ jobs:
           VITE_FIREBASE_PROJECT_ID: demo-yorledger
           VITE_FIREBASE_APP_ID: '1:1:web:1'
         run: npm run build
-      - run: npx playwright install --with-deps chromium
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+      - name: Install Playwright Chromium
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install chromium
+          fi
+          npx playwright install-deps chromium
       - name: Party picker & mobile audit E2E tests
         run: npx playwright test -c tests/e2e/playwright.party.config.ts && npx playwright test -c tests/e2e/playwright.mobile.config.ts
       - name: End-to-end shop journey (phone + desktop)

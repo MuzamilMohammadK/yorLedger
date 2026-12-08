@@ -187,6 +187,17 @@ by machine and **must be checked by a native speaker** before release. A missing
 - **Invoice watermark (`Settings → Invoice watermark`)**: Upload a PNG/JPG/SVG logo (<= 2 MB, scoped per shop in `storage.rules` + `shops/{shopId}/settings/invoice`), configure opacity (5%–30%), size, position, and live preview. Rendered behind text on every PDF page with graceful fallback.
 - **App update (`Settings → App update`)**: Configured via `vite-plugin-pwa` (`registerType: 'prompt'`) with `web/public/version.json`, hourly background checks, an update banner with unsaved-work warning, and safe cache reload.
 
+## CI & Runner Resilience
+
+If GitHub Actions fails before any step runs with:
+
+> *"The job was not acquired by Runner of type hosted even after multiple attempts. Internal server error. Correlation ID: ..."*
+
+this is a **GitHub-side runner capacity/infrastructure error**, not a bug in YorLedger code.
+
+- **Automatic re-run (once):** [.github/workflows/rerun-infra-failures.yml](.github/workflows/rerun-infra-failures.yml) listens for failed `CI` runs on `run_attempt == 1` and re-runs failed jobs **once** (`gh run rerun <id> --failed`) only when a failed job never received a runner (`runner_id` is `null` or `0` and `steps` is empty). Genuine test or audit failures are never re-run automatically.
+- **If it persists:** Check https://www.githubstatus.com for GitHub Actions incidents, and share the **Correlation ID** from the error message with GitHub Support.
+
 ## GST disclaimer
 
 Reports are accounting summaries, not a filed GST return. Have an accountant check them before filing.

@@ -8,11 +8,16 @@ on:
     paths: ['web/**', 'shared/**', 'firestore.rules', 'firestore.indexes.json', 'firebase.json']
   workflow_dispatch:
 
-concurrency: deploy-web
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
     env:
       HAS_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
     steps:
@@ -25,6 +30,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
       - if: env.HAS_KEY == 'true'
         run: npm ci && npm test && npm run build
       - name: Deploy hosting, Firestore rules and indexes

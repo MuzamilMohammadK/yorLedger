@@ -55,14 +55,29 @@ export const ForgotPasswordPage: React.FC = () => {
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <h3 className="text-base font-bold text-slate-900 mb-1">Check your email</h3>
-              <p className="text-sm text-slate-600 mb-6">
-                We've sent a password reset link to <strong className="text-slate-800">{email}</strong>. Follow the instructions to create a new password.
+              <p className="text-sm text-slate-600 mb-4">
+                If an account is registered for <strong className="text-slate-800">{email.trim()}</strong>, we&apos;ve sent a password reset link. Check your inbox and spam folder.
               </p>
-              <Link to="/login">
-                <Button variant="primary" className="w-full">
-                  Return to Sign In
-                </Button>
-              </Link>
+              <p className="text-xs text-slate-500 mb-6">
+                Haven&apos;t signed up yet?{' '}
+                <Link to="/register-shop" className="font-semibold text-indigo-700 hover:underline">
+                  Register your shop
+                </Link>
+              </p>
+              <div className="space-y-2">
+                <Link to="/login" className="block">
+                  <Button variant="primary" className="w-full">
+                    Return to Sign In
+                  </Button>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => { setSuccess(false); setError(null); }}
+                  className="w-full py-2 text-sm font-semibold text-slate-600 hover:text-slate-900"
+                >
+                  Try another email
+                </button>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">

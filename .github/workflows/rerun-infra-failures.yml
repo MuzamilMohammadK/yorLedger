@@ -1,0 +1,30 @@
+name: Re-run Infra Failures
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun-if-no-runner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    steps:
+      - name: Check if any failed job never acquired a runner
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          jobs_json=$(gh api "repos/${{ github.repository }}/actions/runs/${RUN_ID}/jobs" --paginate)
+          no_runner_count=$(echo "$jobs_json" | jq '[.jobs[] | select(.conclusion == "failure" and (.runner_id == null or .runner_id == 0) and ((.steps // []) | length == 0))] | length')
+          echo "Run ${RUN_ID} (attempt ${{ github.event.workflow_run.run_attempt }}): failed jobs with no runner assigned = ${no_runner_count}"
+          if [ "$no_runner_count" -gt 0 ]; then
+            echo "Detected runner-acquisition infrastructure failure; triggering one automatic re-run of failed jobs."
+            gh run rerun "$RUN_ID" --failed --repo "${{ github.repository }}"
+          else
+            echo "All failed jobs acquired a runner and ran steps (genuine test/build failure); skipping automatic re-run."
+          fi

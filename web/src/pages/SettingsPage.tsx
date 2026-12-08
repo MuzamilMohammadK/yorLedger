@@ -15,6 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { useI18n, LANGUAGES, Lang, DATE_FORMATS, DateFormat, Theme, LANDING_PAGES, formatDate } from '../i18n';
 import { api } from '../lib/api';
 import { auth } from '../lib/firebase';
+import { friendlyAuthError } from '../lib/authErrors';
 import { compressLogo } from '../lib/image';
 import { shareFile } from '../lib/platform';
 
@@ -73,7 +74,7 @@ export const SettingsPage: React.FC = () => {
       await fn();
       setMsg({ ok: true, text: t('saved') });
     } catch (e: any) {
-      setMsg({ ok: false, text: e.message ?? t('error_generic') });
+      setMsg({ ok: false, text: friendlyAuthError(e, t('error_generic')) });
     } finally {
       setBusy(false);
     }
@@ -389,7 +390,7 @@ export const SettingsPage: React.FC = () => {
               {info(t('owner_name'), shop?.owner_name)}
               {info(t('login_email'), user?.email)}
               {info(t('last_sign_in'), auth.currentUser?.metadata.lastSignInTime ? new Date(auth.currentUser.metadata.lastSignInTime).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—')}
-              <button onClick={() => run(async () => { await sendResetEmail(user?.email ?? ''); setMsg({ ok: true, text: t('reset_sent') }); })}
+              <button onClick={() => run(async () => { if (!user?.email) throw new Error('No email address is linked to this account.'); await sendResetEmail(user.email); setMsg({ ok: true, text: t('reset_sent') }); })}
                 className="w-full h-12 rounded-xl border-2 border-indigo-300 text-indigo-800 text-base font-bold">{t('send_reset')}</button>
               <button onClick={async () => { await logout(); navigate('/login'); }}
                 className="w-full h-12 rounded-xl border-2 border-slate-200 text-rose-700 text-base font-bold flex items-center justify-center gap-2"><LogOut className="w-5 h-5" /> {t('logout')}</button>

@@ -5,6 +5,7 @@ import { ShopDocumentType, getStateByCode, normalizePhone, validateGSTIN, valida
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../i18n';
 import { ApiError, api } from '../lib/api';
+import { friendlyAuthError } from '../lib/authErrors';
 import { DocumentUploader, DocSlotState, uploadsOf } from '../components/verification/DocumentUploader';
 
 const GST_RATES = [0, 5, 12, 18, 28];
@@ -64,7 +65,7 @@ export const RegisterShopPage: React.FC = () => {
       navigate('/pending-approval', { replace: true });
     } catch (e: any) {
       if (e instanceof ApiError && e.fields) setErrors(e.fields);
-      setFormError(e?.code === 'auth/email-already-in-use' ? 'This email is already registered. Please sign in.' : e?.message ?? t('error_generic'));
+      setFormError(friendlyAuthError(e, t('error_generic')));
     } finally {
       setBusy(false);
     }
@@ -142,7 +143,7 @@ export const RegisterShopPage: React.FC = () => {
               {L({ k: 'password', label: `${t('password')} (${t('password_min')})`, children: (<>
                 <div className="relative">
                   <input type={showPw ? 'text' : 'password'} autoComplete="new-password" value={f.password} onChange={set('password')} className={`${field} pr-12`} />
-                  <button type="button" onClick={() => setShowPw(!showPw)} aria-label="Show password"
+                  <button type="button" onClick={() => setShowPw(!showPw)} aria-label={showPw ? 'Hide password' : 'Show password'}
                     className="absolute right-1 top-1 w-10 h-10 flex items-center justify-center text-slate-500">
                     {showPw ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                   </button>
