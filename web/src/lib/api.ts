@@ -8,8 +8,10 @@ import {
   CreatePartyPayload, UpdatePartyPayload, HistoryFilterOptions, DuesFilterOptions,
   ReportFilterOptions, InvoiceSettings, NotificationSettings, AppPreferences,
   UpdateShopProfilePayload, UpdateGSTSettingsPayload, DateRangeOption, LedgerFilterOptions,
-  CreateBillPayload, PaymentPayload, ReturnPayload, ShopSettingsData, ShopDocumentType,
+  CreateBillPayload, PaymentPayload, ReturnPayload, ShopPartnerRole, ShopSettingsData, ShopDocumentType,
+  computePartnerReport, resolveReportPeriod,
   DashboardPeriod, DashBill, dashboardFigures, dashboardSeries, toIstDateKey,
+  computeBusinessDashboard, BusinessBillInput, BusinessPaymentInput, BusinessReturnInput,
   ReportBill, purchaseLedger, salesLedger, jobWorkLedger, gstDashboard,
   TallyFilter, TallyMovementKind, buildTally, computeHsnBalances, summarizePolishing,
   allocatePolishPayments
@@ -620,6 +622,71 @@ export const api = {
     };
   },
 
+  /** Complete ERP Business Dashboard computed from live Firestore cache (zero extra queries). */
+  getBusinessDashboard: async (period: DashboardPeriod, customFrom?: string, customTo?: string) => {
+    const s = await shopReady();
+    const today = todayIST();
+    const rawBills = cache.rawBills();
+    const billById = new Map(rawBills.map(b => [b.id, b]));
+    const bills: BusinessBillInput[] = rawBills.map(b => ({
+      id: b.id,
+      kind: b.kind,
+      bill_date: toIstDateKey(b.bill_date) ?? toIstDateKey(b.created_at) ?? '',
+      grand_total: Number(b.grand_total ?? 0),
+      returned_total: Number(b.returned_total ?? 0),
+      paid_total: Number(b.paid_total ?? 0),
+      amount_due: Number(b.amount_due ?? 0),
+      invoice_no: b.invoice_prefix ? `${b.invoice_prefix}${b.invoice_no}` : String(b.invoice_no ?? ''),
+      party_id: b.party_id ?? '',
+      party_name: cache.rawParty(b.party_id)?.name ?? b.party_name ?? b.customer_name ?? 'Party',
+      remind_on: b.remind_on ?? null,
+      items: Array.isArray(b.items) ? b.items : [],
+      created_at: toIso(b.created_at) ?? ''
+    }));
+    const payments: BusinessPaymentInput[] = cache.payments().map(p => {
+      const parent = p.transaction_id ? billById.get(p.transaction_id) : undefined;
+      return {
+        id: p.id,
+        bill_id: p.transaction_id ?? null,
+        bill_kind: parent?.kind,
+        party_id: p.party_id ?? '',
+        party_name: p.party_name ?? 'Party',
+        amount: p.amount_paise,
+        mode: p.payment_mode,
+        date: toIstDateKey(p.payment_date) ?? '',
+        created_at: p.created_at
+      };
+    });
+    const returns: BusinessReturnInput[] = cache.returns().map(r => {
+      const parent = r.transaction_id ? billById.get(r.transaction_id) : undefined;
+      return {
+        id: r.id,
+        bill_id: r.transaction_id ?? null,
+        bill_kind: parent?.kind,
+        party_id: r.party_id ?? '',
+        party_name: cache.rawParty(r.party_id)?.name ?? parent?.party_name ?? 'Party',
+        amount: r.amount_paise,
+        date: toIstDateKey(r.return_date) ?? '',
+        created_at: r.created_at
+      };
+    });
+    const stock = compute.getStockTally(s.id);
+    const dashboard = computeBusinessDashboard({
+      period,
+      today,
+      customFrom,
+      customTo,
+      bills,
+      payments,
+      returns,
+      stock
+    });
+    return {
+      ...dashboard,
+      debug: { rawBillsCount: bills.length, totalPaymentsCount: payments.length, totalReturnsCount: returns.length }
+    };
+  },
+
   /** Every live bill (exact paise), newest first. */
   getAllBills: async () => {
     const s = await shopReady();
@@ -900,6 +967,47 @@ export const api = {
         date: p.payment_date, clearing_status: p.clearing_status ?? null, cheque_date: p.cheque_date ?? null
       })),
       parties: cache.parties().map(p => ({ id: p.id, name: p.name, type: p.type, gstin: p.gstin, state_code: p.state_code, phone: p.phone }))
+    });
+  },
+
+  // ---------- Shop Partners (Collectors / Payers) ----------
+  getShopPartners: async (includeInactive = false) => {
+    await shopReady();
+    return cache.shopPartners(includeInactive);
+  },
+  ensureDefaultShopPartners: async () => {
+    const s = await shopReady();
+    await ledger.ensureDefaultShopPartners(s.id);
+    return cache.shopPartners(true);
+  },
+  createShopPartner: async (payload: { name: string; phone?: string | null; role: ShopPartnerRole }) => {
+    const s = await shopReady();
+    return ledger.createShopPartner(s.id, payload);
+  },
+  updateShopPartner: async (partnerId: string, payload: { name: string; phone?: string | null; role: ShopPartnerRole }) => {
+    const s = await shopReady();
+    return ledger.updateShopPartner(s.id, partnerId, payload);
+  },
+  setShopPartnerActive: async (partnerId: string, active: boolean) => {
+    const s = await shopReady();
+    return ledger.setShopPartnerActive(s.id, partnerId, active);
+  },
+  getPartnerReport: async (filters: Parameters<typeof resolveReportPeriod>[0]) => {
+    await shopReady();
+    const period = resolveReportPeriod(filters, todayIST());
+    const from = filters.allTime ? undefined : period.from;
+    const to = filters.allTime ? undefined : period.to;
+    return computePartnerReport({
+      partners: cache.shopPartners(true),
+      payments: cache.payments(),
+      bills: cache.transactions().map(b => ({
+        id: b.id,
+        type: b.type as 'SALE' | 'PURCHASE' | 'JOB_WORK',
+        invoice_number: b.invoice_number,
+        party_name: b.party_name
+      })),
+      from,
+      to
     });
   },
 

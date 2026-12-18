@@ -7,9 +7,10 @@ import {
 } from 'firebase/firestore';
 import {
   CreateBillPayload, CreatePartyPayload, InvoiceSettings, NotificationSettings, AppPreferences,
-  Party, PaymentPayload, ReturnPayload, Shop, ShopSettingsData, UpdatePartyPayload,
+  Party, PaymentDirection, PaymentPayload, ReturnPayload, Shop, ShopPartnerRole, ShopSettingsData, UpdatePartyPayload,
   UpdateShopProfilePayload, UpdateGSTSettingsPayload, computeTax, computeReturn,
   normalizeInvoice, normalizePhone, validateGSTIN, getStateCodeByName, validatePayment,
+  validateInitialPayment, computeInitialPaymentSummary,
   validatePolishReceive, wouldVoidCauseNegative, allocatePolishPayments, TallyMovementKind,
   StockMovementType, PolishingStatus
 } from '@yorbalance/shared';
@@ -217,9 +218,26 @@ export async function createBill(shop: Shop, payload: CreateBillPayload) {
   const tax = computeTax(items.map(i => ({ name: i.name, qty: i.qty, rate: i.rate })), effectiveGstBp, shop.state_code,
     payload.tax_mode_override === 'INTER' ? '__other__' : payload.tax_mode_override === 'INTRA' ? shop.state_code : partyState);
 
+  const initPay = payload.initial_payment ?? null;
+  if (initPay && initPay.status !== 'UNPAID') {
+    if (!isJobWork) {
+      throw new AppError('Initial payment during bill creation is only supported for Job Work bills', 'VALIDATION_ERROR', { payment_status: 'Unsupported for this bill type' });
+    }
+    const payErrs = validateInitialPayment(initPay, tax.grandTotal);
+    if (Object.keys(payErrs).length) {
+      throw new AppError('Please correct the highlighted fields', 'VALIDATION_ERROR', payErrs);
+    }
+  }
+
+  const paySummary = initPay
+    ? computeInitialPaymentSummary(initPay.status, tax.grandTotal, initPay.status === 'UNPAID' ? 0 : initPay.amount)
+    : { paidTotal: 0, amountDue: tax.grandTotal, billStatus: 'PENDING' as const };
+  const hasInitialPayment = Boolean(isJobWork && initPay && initPay.status !== 'UNPAID' && paySummary.paidTotal > 0);
+  const payRef = hasInitialPayment ? doc(col(shop.id, 'payments')) : null;
+
   const billRef = doc(col(shop.id, 'bills'));
   const finalPartyId = isJobWork ? (payload.party_id || `jw_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`) : party!.id;
-  const bill = {
+  const bill: Record<string, unknown> = {
     kind: payload.kind,
     party_id: finalPartyId,
     party_name: isJobWork ? customerName : party!.name,
@@ -245,11 +263,12 @@ export async function createBill(shop: Shop, payload: CreateBillPayload) {
     sgst: tax.sgst,
     igst: tax.igst,
     grand_total: tax.grandTotal,
-    paid_total: 0,
+    paid_total: paySummary.paidTotal,
     returned_total: 0,
     returned_qty: {},
-    amount_due: tax.grandTotal,
-    status: 'PENDING',
+    amount_due: paySummary.amountDue,
+    status: paySummary.billStatus,
+    ...(payRef ? { last_op: payRef.id } : {}),
     remind_on: payload.remind_on || null,
     remind_lead_days: payload.remind_lead_days ?? null,
     notes: payload.notes?.trim() || null,
@@ -282,23 +301,82 @@ export async function createBill(shop: Shop, payload: CreateBillPayload) {
       }
       tx.set(lock, { bill_id: billRef.id });
     }
+    let initialPayRecord: Record<string, unknown> | null = null;
+    if (payRef && initPay && initPay.status !== 'UNPAID') {
+      const direction: PaymentDirection = initPay.payment_direction ?? 'OUT';
+      const partnerSnap = initPay.partner_name_snapshot?.trim() || (initPay.mode === 'CASH' ? initPay.collected_by.trim() : null);
+      const base = {
+        bill_id: billRef.id,
+        party_id: finalPartyId,
+        amount: initPay.amount,
+        mode: initPay.mode,
+        partner_id: initPay.partner_id ?? null,
+        partner_name_snapshot: partnerSnap,
+        payment_direction: direction,
+        notes: initPay.notes?.trim() || null,
+        created_at: serverTimestamp()
+      };
+      if (initPay.mode === 'CASH') {
+        initialPayRecord = {
+          ...base,
+          payment_date: initPay.paid_on,
+          paid_on: initPay.paid_on,
+          collected_by: partnerSnap || initPay.collected_by.trim()
+        };
+      } else if (initPay.mode === 'CHEQUE') {
+        initialPayRecord = {
+          ...base,
+          payment_date: initPay.cheque_date,
+          paid_on: initPay.cheque_date,
+          cheque_no: initPay.cheque_no?.trim() || null,
+          cheque_date: initPay.cheque_date,
+          deposit_date: initPay.deposit_date || null,
+          clearing_date: initPay.clearing_date || null,
+          clearing_status: initPay.clearing_date ? 'CLEARED' : 'PENDING'
+        };
+      } else {
+        const utr = initPay.utr_no.trim().toUpperCase();
+        const utrRef = ref(shop.id, 'utrs', utr);
+        if ((await tx.get(utrRef)).exists()) {
+          throw new AppError('This UTR number is already recorded', 'DUPLICATE_UTR', { payment_utr_no: 'Already used' }, 409);
+        }
+        tx.set(utrRef, { payment_id: payRef.id });
+        initialPayRecord = {
+          ...base,
+          payment_date: initPay.txn_date,
+          paid_on: initPay.txn_date,
+          utr_no: utr,
+          txn_date: initPay.txn_date
+        };
+      }
+    }
     tx.set(billRef, bill);
+    if (payRef && initialPayRecord && initPay && initPay.status !== 'UNPAID') {
+      tx.set(payRef, initialPayRecord);
+      audit(tx, shop.id, 'payment', payRef.id, 'CREATE', { amount_due: tax.grandTotal }, {
+        amount: initPay.amount,
+        mode: initPay.mode,
+        amount_due: paySummary.amountDue,
+        initial_payment: true
+      });
+    }
     if (payload.kind === 'SALE' || payload.kind === 'PURCHASE') {
       const movKind: TallyMovementKind = payload.kind === 'SALE' ? 'SALE' : 'PURCHASE';
       const sign = payload.kind === 'SALE' ? -1 : 1;
-      const refNo = bill.invoice_prefix ? `${bill.invoice_prefix}${bill.invoice_no}` : String(bill.invoice_no);
-      for (const it of bill.items) {
+      const refNo = payload.invoice_prefix ? `${payload.invoice_prefix}${invoiceNo}` : String(invoiceNo);
+      const billItems = bill.items as { name: string; qty: number; rate: number; hsn_code: string | null }[];
+      for (const it of billItems) {
         const movRef = doc(col(shop.id, 'stockMovements'));
         tx.set(movRef, {
           item_name: it.name,
           hsn_code: it.hsn_code ?? null,
-          date: bill.bill_date,
+          date: payload.bill_date,
           kind: movKind,
           movement_type: payload.kind,
           qty: sign * it.qty,
           rate_paise: it.rate,
           bill_id: billRef.id,
-          party_id: bill.party_id,
+          party_id: finalPartyId,
           party_name: bill.party_name,
           ref_no: refNo,
           status: 'ACTIVE',
@@ -306,7 +384,13 @@ export async function createBill(shop: Shop, payload: CreateBillPayload) {
         });
       }
     }
-    audit(tx, shop.id, 'bill', billRef.id, 'CREATE', null, { kind: bill.kind, invoice_no: bill.invoice_no, grand_total: bill.grand_total });
+    audit(tx, shop.id, 'bill', billRef.id, 'CREATE', null, {
+      kind: payload.kind,
+      invoice_no: invoiceNo,
+      grand_total: tax.grandTotal,
+      paid_total: paySummary.paidTotal,
+      status: paySummary.billStatus
+    });
   });
   return { id: billRef.id, ...bill };
 }
@@ -369,14 +453,19 @@ export async function recordPayment(shopId: string, p: PaymentPayload) {
       throw new AppError(`Amount is more than the due (₹${(bill.amount_due / 100).toLocaleString('en-IN')})`,
         'AMOUNT_EXCEEDS_DUE', { amount: 'More than due' });
     }
+    const direction: PaymentDirection = p.payment_direction ?? (bill.kind === 'SALE' ? 'IN' : 'OUT');
+    const partnerSnap = p.partner_name_snapshot?.trim() || (p.mode === 'CASH' ? p.collected_by.trim() : null);
     const base = {
       bill_id: p.bill_id, party_id: bill.party_id, amount: p.amount, mode: p.mode,
+      partner_id: p.partner_id ?? null,
+      partner_name_snapshot: partnerSnap,
+      payment_direction: direction,
       notes: p.notes?.trim() || null, created_at: serverTimestamp()
     };
     let record: Record<string, unknown>;
     const payDate = p.mode === 'CASH' ? p.paid_on : p.mode === 'CHEQUE' ? p.cheque_date : p.txn_date;
     if (p.mode === 'CASH') {
-      record = { ...base, payment_date: payDate, paid_on: p.paid_on, collected_by: p.collected_by.trim() };
+      record = { ...base, payment_date: payDate, paid_on: p.paid_on, collected_by: partnerSnap || p.collected_by.trim() };
     } else if (p.mode === 'CHEQUE') {
       record = {
         ...base, payment_date: payDate, paid_on: p.cheque_date, cheque_no: p.cheque_no?.trim() || null, cheque_date: p.cheque_date,
@@ -616,8 +705,16 @@ export const DEFAULT_INVOICE: InvoiceSettings = {
   qr_enabled: true, qr_expiry_days: null, show_returns_on_pdf: true, show_payments_on_pdf: true
 };
 export const DEFAULT_NOTIFICATIONS: NotificationSettings = {
-  push_notifications: true, in_app_notifications: true, due_reminders: true,
-  reminder_lead_time_days: 3, daily_reminder_time: '08:00 IST'
+  push_notifications: true,
+  in_app_notifications: true,
+  due_reminders: true,
+  reminder_lead_time_days: 3,
+  daily_reminder_time: '08:00 IST',
+  overdue_alerts: true,
+  stock_alerts: true,
+  job_work_alerts: true,
+  system_alerts: true,
+  app_update_alerts: true
 };
 export const DEFAULT_PREFERENCES: AppPreferences = {
   currency: 'INR', time_zone: 'Asia/Kolkata', date_format: 'DD/MM/YYYY', theme: 'system',
@@ -1174,6 +1271,96 @@ export async function mergeStockItems(shopId: string, sourceItemName: string, ta
   await batch.commit();
 
   return { movementsUpdated, billsUpdated, polishingUpdated };
+}
+
+// ---------------- Shop Partners (Collectors / Payers) ----------------
+
+const DEFAULT_PARTNERS: { id: string; name: string; role: ShopPartnerRole }[] = [
+  { id: 'partner_madhu', name: 'Madhu', role: 'PARTNER' },
+  { id: 'partner_vedanth', name: 'Vedanth', role: 'PARTNER' },
+  { id: 'partner_sharath', name: 'Sharath', role: 'PARTNER' }
+];
+
+export async function ensureDefaultShopPartners(shopId: string) {
+  const existing = await getDocs(col(shopId, 'partners'));
+  if (!existing.empty) return;
+  const batch = writeBatch(db);
+  for (const p of DEFAULT_PARTNERS) {
+    batch.set(ref(shopId, 'partners', p.id), {
+      name: p.name,
+      phone: null,
+      role: p.role,
+      active: true,
+      created_at: serverTimestamp(),
+      updated_at: serverTimestamp()
+    });
+  }
+  await batch.commit();
+}
+
+export async function createShopPartner(
+  shopId: string,
+  payload: { name: string; phone?: string | null; role: ShopPartnerRole }
+) {
+  const name = payload.name.trim();
+  if (!name) throw new AppError('Partner name is required', 'VALIDATION_ERROR', { name: 'Required' });
+  const existing = await getDocs(col(shopId, 'partners'));
+  if (existing.docs.some(d => String(d.data().name ?? '').trim().toLowerCase() === name.toLowerCase())) {
+    throw new AppError(`Partner "${name}" already exists`, 'DUPLICATE_PARTNER', { name: 'Already exists' }, 409);
+  }
+  const cleanPhone = payload.phone ? normalizePhone(payload.phone) : null;
+  if (payload.phone?.trim() && !cleanPhone) {
+    throw new AppError('Enter a valid 10-digit mobile number', 'VALIDATION_ERROR', { phone: 'Invalid phone' });
+  }
+  const partnerRef = doc(col(shopId, 'partners'));
+  const batch = writeBatch(db);
+  batch.set(partnerRef, {
+    name,
+    phone: cleanPhone,
+    role: payload.role,
+    active: true,
+    created_at: serverTimestamp(),
+    updated_at: serverTimestamp()
+  });
+  audit(batch, shopId, 'partner', partnerRef.id, 'CREATE', null, { name, role: payload.role });
+  await batch.commit();
+  return partnerRef.id;
+}
+
+export async function updateShopPartner(
+  shopId: string,
+  partnerId: string,
+  payload: { name: string; phone?: string | null; role: ShopPartnerRole }
+) {
+  const name = payload.name.trim();
+  if (!name) throw new AppError('Partner name is required', 'VALIDATION_ERROR', { name: 'Required' });
+  const existing = await getDocs(col(shopId, 'partners'));
+  if (existing.docs.some(d => d.id !== partnerId && String(d.data().name ?? '').trim().toLowerCase() === name.toLowerCase())) {
+    throw new AppError(`Partner "${name}" already exists`, 'DUPLICATE_PARTNER', { name: 'Already exists' }, 409);
+  }
+  const cleanPhone = payload.phone ? normalizePhone(payload.phone) : null;
+  if (payload.phone?.trim() && !cleanPhone) {
+    throw new AppError('Enter a valid 10-digit mobile number', 'VALIDATION_ERROR', { phone: 'Invalid phone' });
+  }
+  const batch = writeBatch(db);
+  batch.update(ref(shopId, 'partners', partnerId), {
+    name,
+    phone: cleanPhone,
+    role: payload.role,
+    updated_at: serverTimestamp()
+  });
+  audit(batch, shopId, 'partner', partnerId, 'UPDATE', null, { name, role: payload.role });
+  await batch.commit();
+}
+
+export async function setShopPartnerActive(shopId: string, partnerId: string, active: boolean) {
+  const batch = writeBatch(db);
+  batch.update(ref(shopId, 'partners', partnerId), {
+    active,
+    updated_at: serverTimestamp()
+  });
+  audit(batch, shopId, 'partner', partnerId, active ? 'ACTIVATE' : 'DEACTIVATE', null, { active });
+  await batch.commit();
 }
 
 

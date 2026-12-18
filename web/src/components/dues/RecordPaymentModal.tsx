@@ -3,6 +3,7 @@ import { Banknote, Landmark, Receipt, Loader2, AlertTriangle, Camera } from 'luc
 import { Party, PaymentPayload, Transaction, formatPaiseToINR, parsePaymentText, validatePayment } from '@yorbalance/shared';
 import { readImage } from '../../lib/ocr';
 import { api, ApiError } from '../../lib/api';
+import { useLive } from '../../lib/useLiveData';
 import { useI18n } from '../../i18n';
 import { todayIST } from '../../lib/data/util';
 import { Sheet } from '../ledger/NewTransactionModal';
@@ -43,8 +44,17 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   const [mode, setMode] = useState<Mode>('CASH');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayIST());
-  const [collectedBy, setCollectedBy] = useState('');
+  const [selectedPartnerId, setSelectedPartnerId] = useState('');
   const [chequeNo, setChequeNo] = useState('');
+  const { data: activePartners } = useLive(() => api.getShopPartners(false), []);
+  const seededRef = useRef(false);
+
+  useEffect(() => {
+    if (isOpen && activePartners && activePartners.length === 0 && !seededRef.current) {
+      seededRef.current = true;
+      api.ensureDefaultShopPartners().catch(() => {});
+    }
+  }, [isOpen, activePartners]);
   const [depositDate, setDepositDate] = useState('');
   const [clearingDate, setClearingDate] = useState('');
   const [utr, setUtr] = useState('');
@@ -65,7 +75,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     setDate(scanned?.date ?? todayIST());
     setUtr(scanned?.utr_no ?? '');
     setChequeNo(scanned?.cheque_no ?? '');
-    setCollectedBy('');
+    setSelectedPartnerId('');
     setDepositDate('');
     setClearingDate('');
     setNotes('');
@@ -113,15 +123,52 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     if (!paise) { setErrors({ amount: t('required') }); return; }
     if (!date) { setErrors({ date: 'Payment date is required' }); return; }
     if (date > todayIST()) { setErrors({ date: 'Payment date cannot be in the future' }); return; }
+    const selectedPartner = (activePartners ?? []).find(pt => pt.id === selectedPartnerId) ?? null;
+    const direction = incoming ? 'IN' : 'OUT';
     let payload: PaymentPayload;
-    if (mode === 'CASH') payload = { mode, bill_id: bill.id, amount: paise, paid_on: date, collected_by: collectedBy, notes };
-    else if (mode === 'CHEQUE') payload = { mode, bill_id: bill.id, amount: paise, cheque_no: chequeNo, cheque_date: date,
-                                            deposit_date: depositDate || null, clearing_date: clearingDate || null, notes };
-    else payload = { mode, bill_id: bill.id, amount: paise, utr_no: utr, txn_date: date, notes };
+    if (mode === 'CASH') {
+      payload = {
+        mode,
+        bill_id: bill.id,
+        amount: paise,
+        paid_on: date,
+        collected_by: selectedPartner?.name ?? '',
+        partner_id: selectedPartner?.id ?? null,
+        partner_name_snapshot: selectedPartner?.name ?? null,
+        payment_direction: direction,
+        notes
+      };
+    } else if (mode === 'CHEQUE') {
+      payload = {
+        mode,
+        bill_id: bill.id,
+        amount: paise,
+        cheque_no: chequeNo,
+        cheque_date: date,
+        deposit_date: depositDate || null,
+        clearing_date: clearingDate || null,
+        partner_id: selectedPartner?.id ?? null,
+        partner_name_snapshot: selectedPartner?.name ?? null,
+        payment_direction: direction,
+        notes
+      };
+    } else {
+      payload = {
+        mode,
+        bill_id: bill.id,
+        amount: paise,
+        utr_no: utr,
+        txn_date: date,
+        partner_id: selectedPartner?.id ?? null,
+        partner_name_snapshot: selectedPartner?.name ?? null,
+        payment_direction: direction,
+        notes
+      };
+    }
     // Same validation as the save (shared/payment.ts).
     const errs = validatePayment(payload, bill.pending_paise);
     if (errs.amount && paise > bill.pending_paise) errs.amount = t('more_than_due');
-    if (errs.collected_by) errs.collected_by = t('required');
+    if (errs.collected_by) errs.collected_by = incoming ? 'Select who received the money' : 'Select who made the payment';
     if (errs.utr_no) errs.utr_no = t('required');
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -197,11 +244,42 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   <input type="date" value={date} max={todayIST()} onChange={e => setDate(e.target.value)} className={field} />
                   {err('paid_on') || err('date')}
                 </label>
-                <label className="text-base font-semibold text-slate-800">{incoming ? t('collected_by') : t('paid_by')}
-                  <input value={collectedBy} onChange={e => setCollectedBy(e.target.value)} className={field} />
+                <label className="text-base font-semibold text-slate-800">
+                  {incoming ? 'Who received the money?' : 'Who made the payment?'} <span className="text-rose-500">*</span>
+                  <select
+                    data-testid="payment-partner-select"
+                    value={selectedPartnerId}
+                    onChange={e => {
+                      setSelectedPartnerId(e.target.value);
+                      setErrors(prev => { const n = { ...prev }; delete n.collected_by; return n; });
+                    }}
+                    className={field}
+                  >
+                    <option value="">-- Select Partner --</option>
+                    {(activePartners ?? []).map(p => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
                   {err('collected_by')}
                 </label>
               </div>
+            )}
+
+            {mode !== 'CASH' && (
+              <label className="block text-base font-semibold text-slate-800">
+                {incoming ? 'Who received the money?' : 'Who made the payment?'} <span className="font-normal text-slate-500">(optional)</span>
+                <select
+                  data-testid="payment-partner-select"
+                  value={selectedPartnerId}
+                  onChange={e => setSelectedPartnerId(e.target.value)}
+                  className={field}
+                >
+                  <option value="">-- Select Partner --</option>
+                  {(activePartners ?? []).map(p => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </label>
             )}
 
             {mode === 'CHEQUE' && (

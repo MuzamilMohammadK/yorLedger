@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { periodRange, dashboardFigures, dashboardSeries, toIstDateKey, istRangeBounds, DashBill } from '../dashboard.js';
+import { periodRange, dashboardFigures, dashboardSeries, computeBusinessDashboard, toIstDateKey, istRangeBounds, DashBill } from '../dashboard.js';
 
 test('periods use the Indian financial year and quarters', () => {
   assert.deepStrictEqual(periodRange('this_fy', '2026-11-11'), { from: '2026-04-01', to: '2026-11-11' });
@@ -105,4 +105,69 @@ test('dashboard handles non-YYYY-MM-DD bill dates, IST month boundaries, all 5 p
   const ser = dashboardSeries('all_time', today, mixedBills, pays, rets);
   const bucketSum = ser.buckets.reduce((s, b) => s + b.sales + b.purchases + b.job_work, 0);
   assert.strictEqual(bucketSum, all.total_value);
+});
+
+test('computeBusinessDashboard reconciles sales, collections, purchases, returns, job work, cash/bank & inventory', () => {
+  const today = '2026-12-18';
+  assert.deepStrictEqual(periodRange('yesterday', today), { from: '2026-12-17', to: '2026-12-17' });
+  assert.deepStrictEqual(periodRange('last_fy', today), { from: '2025-04-01', to: '2026-03-31' });
+  assert.deepStrictEqual(periodRange('custom', today, undefined, '2026-12-10', '2026-12-05'), { from: '2026-12-05', to: '2026-12-10' });
+
+  const dash = computeBusinessDashboard({
+    period: 'this_month',
+    today,
+    bills: [
+      {
+        id: 's1', kind: 'SALE', invoice_no: '101', party_id: 'c1', party_name: 'Kanchi Retail',
+        bill_date: '2026-12-05', grand_total: 100000, returned_total: 10000, paid_total: 70000, amount_due: 20000,
+        items: [{ name: 'Dharmavaram Pattu Saree', qty: 2, line_total: 100000 }]
+      },
+      {
+        id: 'p1', kind: 'PURCHASE', invoice_no: '201', party_id: 'sup1', party_name: 'Weavers Co',
+        bill_date: '2026-12-06', grand_total: 50000, returned_total: 0, paid_total: 20000, amount_due: 30000,
+        items: [{ name: 'Dharmavaram Pattu Saree', qty: 1, line_total: 50000 }]
+      },
+      {
+        id: 'j1', kind: 'JOB_WORK', invoice_no: '20', party_id: 'jw1', party_name: 'Madhu',
+        bill_date: '2026-12-07', grand_total: 52500, returned_total: 0, paid_total: 30000, amount_due: 22500,
+        items: [{ name: 'Job Saree', qty: 5, line_total: 52500 }]
+      }
+    ],
+    payments: [
+      { id: 'pay1', bill_id: 's1', bill_kind: 'SALE', party_id: 'c1', party_name: 'Kanchi Retail', amount: 50000, mode: 'CASH', date: '2026-12-05' },
+      { id: 'pay2', bill_id: 's1', bill_kind: 'SALE', party_id: 'c1', party_name: 'Kanchi Retail', amount: 20000, mode: 'NEFT', date: '2026-12-06' },
+      { id: 'pay3', bill_id: 'p1', bill_kind: 'PURCHASE', party_id: 'sup1', party_name: 'Weavers Co', amount: 20000, mode: 'CASH', date: '2026-12-06' },
+      { id: 'pay4', bill_id: 'j1', bill_kind: 'JOB_WORK', party_id: 'jw1', party_name: 'Madhu', amount: 30000, mode: 'CASH', date: '2026-12-08' }
+    ],
+    returns: [
+      { id: 'ret1', bill_id: 's1', bill_kind: 'SALE', party_id: 'c1', party_name: 'Kanchi Retail', amount: 10000, date: '2026-12-06' }
+    ],
+    stock: [
+      { item_name: 'Dharmavaram Pattu Saree', in_hand_balance: 3, closing_balance: 3, low_stock_threshold: 5, is_low_stock: true, stock_value_paise: 90000 }
+    ]
+  });
+
+  assert.strictEqual(dash.kpis.total_bills, 3);
+  assert.strictEqual(dash.kpis.gross_sales, 100000);
+  assert.strictEqual(dash.kpis.sales_returns, 10000);
+  assert.strictEqual(dash.kpis.net_sales, 90000);
+  assert.strictEqual(dash.kpis.sales_collections, 70000);
+  assert.strictEqual(dash.kpis.cash_collections, 50000);
+  assert.strictEqual(dash.kpis.bank_collections, 20000);
+  assert.strictEqual(dash.kpis.customer_outstanding, 20000);
+  assert.strictEqual(dash.kpis.net_purchases, 50000);
+  assert.strictEqual(dash.kpis.supplier_outstanding, 30000);
+  assert.strictEqual(dash.performance.purchase_payments, 20000);
+  // Cash & Bank directional flows
+  assert.strictEqual(dash.cash_bank.cash_inflow, 50000);
+  assert.strictEqual(dash.cash_bank.cash_outflow, 50000); // 20000 purchase + 30000 job work
+  assert.strictEqual(dash.cash_bank.net_cash, 0);
+  assert.strictEqual(dash.cash_bank.bank_inflow, 20000);
+  // Job Work excluded from Top Selling Sarees
+  assert.strictEqual(dash.top_sarees.length, 1);
+  assert.strictEqual(dash.top_sarees[0].name, 'Dharmavaram Pattu Saree');
+  assert.strictEqual(dash.inventory.total_stock_valuation, 90000);
+  assert.strictEqual(dash.inventory.low_stock_count, 1);
+  assert.strictEqual(dash.job_work.total_orders, 1);
+  assert.strictEqual(dash.job_work.remaining_amount, 22500);
 });

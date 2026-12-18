@@ -20,6 +20,8 @@ export interface Shop {
   document_name?: string | null;
   verified_at?: string | null;
   verified_by?: string | null;
+  rejection_reason?: string | null;
+  suspension_reason?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -169,6 +171,20 @@ export interface TransactionItem {
   hsn_code?: string | null;
 }
 
+export type ShopPartnerRole = 'OWNER' | 'PARTNER' | 'AUTHORIZED_COLLECTOR';
+export type PaymentDirection = 'IN' | 'OUT';
+
+export interface ShopPartner {
+  id: string;
+  shop_id: string;
+  name: string;
+  phone?: string | null;
+  role: ShopPartnerRole;
+  active: boolean;
+  created_at: string;
+  updated_at?: string;
+}
+
 export interface PaymentRecord {
   id: string;
   shop_id: string;
@@ -186,6 +202,9 @@ export interface PaymentRecord {
   deposit_date?: string | null;
   clearing_status?: 'PENDING' | 'CLEARED' | 'BOUNCED' | null;
   collected_by?: string | null;
+  partner_id?: string | null;
+  partner_name_snapshot?: string | null;
+  payment_direction?: PaymentDirection | null;
   notes?: string | null;
   created_at: string;
 }
@@ -636,6 +655,11 @@ export interface NotificationSettings {
   due_reminders: boolean;
   reminder_lead_time_days: 0 | 1 | 3 | 7;
   daily_reminder_time: string;
+  overdue_alerts?: boolean;
+  stock_alerts?: boolean;
+  job_work_alerts?: boolean;
+  system_alerts?: boolean;
+  app_update_alerts?: boolean;
 }
 
 export interface AppPreferences {
@@ -686,6 +710,46 @@ export interface BillItemPayload {
   hsn_code?: string | null; // 4-8 digit HSN/SAC code (optional)
 }
 
+export type InitialPaymentStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'FULLY_PAID';
+
+export type InitialPaymentDetails =
+  | { status: 'UNPAID' }
+  | {
+      status: 'PARTIALLY_PAID' | 'FULLY_PAID';
+      mode: 'CASH';
+      amount: number; // paise
+      paid_on: string;
+      collected_by: string;
+      partner_id?: string | null;
+      partner_name_snapshot?: string | null;
+      payment_direction?: PaymentDirection | null;
+      notes?: string | null;
+    }
+  | {
+      status: 'PARTIALLY_PAID' | 'FULLY_PAID';
+      mode: 'CHEQUE';
+      amount: number; // paise
+      cheque_no?: string | null;
+      cheque_date: string;
+      deposit_date?: string | null;
+      clearing_date?: string | null;
+      partner_id?: string | null;
+      partner_name_snapshot?: string | null;
+      payment_direction?: PaymentDirection | null;
+      notes?: string | null;
+    }
+  | {
+      status: 'PARTIALLY_PAID' | 'FULLY_PAID';
+      mode: 'NEFT';
+      amount: number; // paise
+      utr_no: string;
+      txn_date: string;
+      partner_id?: string | null;
+      partner_name_snapshot?: string | null;
+      payment_direction?: PaymentDirection | null;
+      notes?: string | null;
+    };
+
 export interface CreateBillPayload {
   kind: BillKind;
   party_id: string;
@@ -702,13 +766,45 @@ export interface CreateBillPayload {
   remind_lead_days?: 0 | 1 | 3 | 7 | null;
   notes?: string | null;
   source?: 'MANUAL' | 'SCAN';
+  initial_payment?: InitialPaymentDetails | null;
 }
 
 export type PaymentPayload =
-  | { mode: 'CASH'; bill_id: string; amount: number; paid_on: string; collected_by: string; notes?: string | null }
-  | { mode: 'CHEQUE'; bill_id: string; amount: number; cheque_no?: string | null; cheque_date: string;
-      deposit_date?: string | null; clearing_date?: string | null; notes?: string | null }
-  | { mode: 'NEFT'; bill_id: string; amount: number; utr_no: string; txn_date: string; notes?: string | null };
+  | {
+      mode: 'CASH';
+      bill_id: string;
+      amount: number;
+      paid_on: string;
+      collected_by: string;
+      partner_id?: string | null;
+      partner_name_snapshot?: string | null;
+      payment_direction?: PaymentDirection | null;
+      notes?: string | null;
+    }
+  | {
+      mode: 'CHEQUE';
+      bill_id: string;
+      amount: number;
+      cheque_no?: string | null;
+      cheque_date: string;
+      deposit_date?: string | null;
+      clearing_date?: string | null;
+      partner_id?: string | null;
+      partner_name_snapshot?: string | null;
+      payment_direction?: PaymentDirection | null;
+      notes?: string | null;
+    }
+  | {
+      mode: 'NEFT';
+      bill_id: string;
+      amount: number;
+      utr_no: string;
+      txn_date: string;
+      partner_id?: string | null;
+      partner_name_snapshot?: string | null;
+      payment_direction?: PaymentDirection | null;
+      notes?: string | null;
+    };
 
 export interface ReturnPayload {
   bill_id: string;

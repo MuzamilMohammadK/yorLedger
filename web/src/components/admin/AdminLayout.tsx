@@ -14,7 +14,8 @@ import {
   X,
   ShieldCheck,
   ShieldAlert,
-  UserCog
+  UserCog,
+  MessageSquare
 } from 'lucide-react';
 import { AdminRole, ADMIN_ROLE_LABEL } from '@yorbalance/shared';
 import { adminApi, AdminAlertNotification } from '../../lib/adminApi';
@@ -29,6 +30,7 @@ export type AdminNavKey =
   | 'usage'
   | 'audit'
   | 'announcements'
+  | 'feedback'
   | 'settings';
 
 const NAV_ITEMS: Array<{ key: AdminNavKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -40,6 +42,7 @@ const NAV_ITEMS: Array<{ key: AdminNavKey; label: string; icon: React.ComponentT
   { key: 'usage', label: 'Data & usage', icon: Database },
   { key: 'audit', label: 'Audit log', icon: FileSearch },
   { key: 'announcements', label: 'Announcements', icon: Megaphone },
+  { key: 'feedback', label: 'Feedback', icon: MessageSquare },
   { key: 'team', label: 'Admin team', icon: UserCog },
   { key: 'settings', label: 'Settings', icon: Settings }
 ];
@@ -59,6 +62,7 @@ interface Props {
 const NOTIF_LABEL: Record<string, string> = {
   SHOP_REGISTERED: 'New sign-up',
   SHOP_RESUBMITTED: 'Shop resubmitted',
+  FEEDBACK_SUBMITTED: 'New feedback submitted',
   SERVICE_DOWN: 'Service down alert',
   QUOTA_WARNING: 'Quota warning (80%+)',
   BACKUP_FAILED: 'Backup failure'

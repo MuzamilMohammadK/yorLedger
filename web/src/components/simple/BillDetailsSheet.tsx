@@ -7,8 +7,7 @@ import { useI18n } from '../../i18n';
 import { api } from '../../lib/api';
 import { cache } from '../../lib/data/cache';
 import { todayIST } from '../../lib/data/util';
-import { billMessage, openWhatsApp } from '../../lib/whatsapp';
-import { openBillPdf, shareBillPdf } from '../../lib/pdf';
+import { openBillPdf, shareBillOnWhatsApp, shareBillPdf } from '../../lib/pdf';
 import type { PdfFallbackState } from '../../lib/openPdf';
 import { PdfFallbackBar } from '../ui/PdfFallbackBar';
 import { Sheet } from '../ui/Sheet';
@@ -305,9 +304,7 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <button onClick={() => shop && act(() => openBillPdf(shop, bill, { onStatus: setPdfStatus, onFallback: setPdfFallback, onError: setError }))} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><FileText className="w-5 h-5" /> {pdfStatus ? 'Preparing…' : t('view_pdf')}</button>
               <button onClick={() => shop && act(() => shareBillPdf(shop, bill))} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><Share2 className="w-5 h-5" /> {t('share')}</button>
-              {party?.phone && (
-                <button onClick={() => openWhatsApp(party.phone, billMessage(shop?.name ?? '', bill))} className="h-12 rounded-xl bg-[#25D366] text-white text-base font-bold flex items-center justify-center gap-2"><MessageCircle className="w-5 h-5" /> {t('whatsapp')}</button>
-              )}
+              <button onClick={() => shop && act(() => shareBillOnWhatsApp(shop, bill, party?.phone))} className="h-12 rounded-xl bg-[#25D366] text-white text-base font-bold flex items-center justify-center gap-2"><MessageCircle className="w-5 h-5" /> {t('whatsapp')}</button>
               {canReturn && (
                 <button onClick={() => setReturnOpen(true)} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><Undo2 className="w-5 h-5" /> {t('return_goods')}</button>
               )}

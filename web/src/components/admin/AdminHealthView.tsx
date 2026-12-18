@@ -5,6 +5,14 @@ import { AdminHealthSnapshot, ServiceStatusLevel } from '@yorbalance/shared';
 import { adminApi } from '../../lib/adminApi';
 
 const statusUi = (s: ServiceStatusLevel) => {
+  if (s === 'UNKNOWN') {
+    return {
+      label: 'Not configured',
+      icon: AlertTriangle,
+      badge: 'bg-slate-100 text-slate-700 border-slate-200',
+      iconCls: 'text-slate-500'
+    };
+  }
   if (s === 'DOWN') {
     return {
       label: 'Down',

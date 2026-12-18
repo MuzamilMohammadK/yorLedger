@@ -308,10 +308,14 @@ export async function adminDecide(shopId: string, payload: AdminDecisionPayload)
     rejection_reason: payload.decision === 'REJECTED' ? payload.reason!.trim() : null,
     updated_at: serverTimestamp()
   });
-  batch.set(doc(collection(db, 'users', d.owner_uid, 'notifications')), {
+  const notifId = `shop_${shopId}_${payload.decision}`;
+  batch.set(doc(db, 'users', d.owner_uid, 'notifications', notifId), {
     kind: payload.decision === 'APPROVED' ? 'SHOP_APPROVED' : 'SHOP_REJECTED',
+    event_key: notifId,
     payload: { shop_id: shopId, shop_name: d.name, reason: payload.reason ?? null },
-    read_at: null, created_at: serverTimestamp()
+    read_at: null,
+    dismissed_at: null,
+    created_at: serverTimestamp()
   });
   batch.set(doc(collection(db, 'shops', shopId, 'audit')), {
     actor_uid: admin.uid, entity: 'shop', entity_id: shopId, action: `ADMIN_${payload.decision}`,

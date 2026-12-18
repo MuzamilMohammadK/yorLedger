@@ -34,6 +34,7 @@ export const PendingApprovalPage: React.FC = () => {
   if (!shop) return null;
 
   const rejected = shop.status === 'REJECTED';
+  const suspended = shop.status === 'SUSPENDED';
   const approved = shop.status === 'APPROVED';
   const field = 'w-full h-12 px-3 rounded-xl border-2 border-slate-200 bg-white text-base text-slate-900 focus:border-indigo-600 focus:outline-none';
 
@@ -70,11 +71,18 @@ export const PendingApprovalPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 py-8 px-4">
       <div className="max-w-2xl mx-auto space-y-5">
-        <div className={`rounded-3xl p-6 text-center ${approved ? 'bg-emerald-50 border-2 border-emerald-200' : rejected ? 'bg-rose-50 border-2 border-rose-200' : 'bg-amber-50 border-2 border-amber-200'}`}>
+        <div className={`rounded-3xl p-6 text-center ${approved ? 'bg-emerald-50 border-2 border-emerald-200' : (rejected || suspended) ? 'bg-rose-50 border-2 border-rose-200' : 'bg-amber-50 border-2 border-amber-200'}`}>
           {approved ? <CheckCircle2 className="w-14 h-14 mx-auto text-emerald-600" />
-            : rejected ? <AlertTriangle className="w-14 h-14 mx-auto text-rose-600" /> : <Clock className="w-14 h-14 mx-auto text-amber-600" />}
-          <h1 className="mt-3 text-2xl font-extrabold text-slate-900">{approved ? t('approved_title') : rejected ? t('rejected_title') : t('pending_title')}</h1>
-          <p className="mt-1 text-base text-slate-700">{approved ? '' : rejected ? t('rejected_sub') : t('pending_sub')}</p>
+            : (rejected || suspended) ? <AlertTriangle className="w-14 h-14 mx-auto text-rose-600" /> : <Clock className="w-14 h-14 mx-auto text-amber-600" />}
+          <h1 className="mt-3 text-2xl font-extrabold text-slate-900">
+            {approved ? t('approved_title') : suspended ? 'Shop Account Suspended' : rejected ? t('rejected_title') : t('pending_title')}
+          </h1>
+          <p className="mt-1 text-base text-slate-700">
+            {approved ? '' : suspended ? 'Access to billing and business operations has been temporarily suspended by the administrator.' : rejected ? t('rejected_sub') : t('pending_sub')}
+          </p>
+          {suspended && shop.suspension_reason && (
+            <p className="mt-3 p-3 rounded-xl bg-white text-base text-rose-900 text-left"><b>{t('reason')}:</b> {shop.suspension_reason}</p>
+          )}
           {rejected && latestVerification?.reason && (
             <p className="mt-3 p-3 rounded-xl bg-white text-base text-rose-900 text-left"><b>{t('reason')}:</b> {latestVerification.reason}</p>
           )}

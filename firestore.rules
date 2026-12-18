@@ -88,20 +88,27 @@ service cloud.firestore {
       match /notifications/{id} {
         allow read: if signedIn() && request.auth.uid == uid;
         allow create: if isAdmin();
-        // Owner may only mark as read.
-        allow update: if signedIn() && request.auth.uid == uid && onlyChanges(['read_at']);
+        // Owner may mark as read or dismissed; never forge or delete.
+        allow update: if signedIn() && request.auth.uid == uid && onlyChanges(['read_at', 'dismissed_at']);
         allow delete: if false;
       }
     }
 
-    // ---------- admin inbox (§16: shop registered / resubmitted) ----------
+    // ---------- admin inbox (§16: shop registered / resubmitted / feedback) ----------
     match /adminNotifications/{id} {
       allow read: if isAdmin();
       allow create: if signedIn()
-        && request.resource.data.kind in ['SHOP_REGISTERED', 'SHOP_RESUBMITTED']
         && request.resource.data.owner_uid == request.auth.uid
-        && getAfter(/databases/$(database)/documents/shops/$(request.resource.data.shop_id)).data.owner_uid == request.auth.uid
-        && request.resource.data.keys().hasOnly(['kind', 'shop_id', 'shop_name', 'owner_uid', 'read_at', 'created_at']);
+        && request.resource.data.keys().hasOnly(['kind', 'shop_id', 'shop_name', 'owner_uid', 'read_at', 'created_at'])
+        && (
+          (request.resource.data.kind in ['SHOP_REGISTERED', 'SHOP_RESUBMITTED']
+            && getAfter(/databases/$(database)/documents/shops/$(request.resource.data.shop_id)).data.owner_uid == request.auth.uid)
+          ||
+          (request.resource.data.kind == 'FEEDBACK_SUBMITTED'
+            && request.resource.data.shop_id is string
+            && exists(/databases/$(database)/documents/shops/$(request.resource.data.shop_id))
+            && get(/databases/$(database)/documents/shops/$(request.resource.data.shop_id)).data.owner_uid == request.auth.uid)
+        );
       allow update: if isSupportOrAbove() && onlyChanges(['read_at']);
       allow delete: if false;
     }
@@ -191,10 +198,23 @@ service cloud.firestore {
           && (request.resource.data.tax_mode == 'INTRA' ? request.resource.data.igst == 0
                : (request.resource.data.cgst == 0 && request.resource.data.sgst == 0))
           && request.resource.data.items is list && request.resource.data.items.size() > 0
-          && request.resource.data.paid_total == 0
           && request.resource.data.returned_total == 0
-          && request.resource.data.amount_due == request.resource.data.grand_total
-          && request.resource.data.status == 'PENDING'
+          && (
+            (request.resource.data.paid_total == 0
+              && request.resource.data.amount_due == request.resource.data.grand_total
+              && request.resource.data.status == 'PENDING')
+            ||
+            (request.resource.data.kind == 'JOB_WORK'
+              && request.resource.data.last_op is string
+              && existsAfter(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op))
+              && getAfter(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op)).data.bill_id == billId
+              && isPaise(request.resource.data.paid_total)
+              && request.resource.data.paid_total > 0
+              && request.resource.data.paid_total <= request.resource.data.grand_total
+              && request.resource.data.paid_total == getAfter(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op)).data.amount
+              && request.resource.data.amount_due == request.resource.data.grand_total - request.resource.data.paid_total
+              && request.resource.data.status == (request.resource.data.amount_due <= 0 ? 'SETTLED' : 'PENDING'))
+          )
           // SALE invoice numbers are unique per shop: the lock doc must be created in the same write.
           && (request.resource.data.kind != 'SALE' ||
               (!exists(/databases/$(database)/documents/shops/$(shopId)/saleInvoices/$(string(request.resource.data.invoice_no)))
@@ -316,6 +336,23 @@ service cloud.firestore {
         allow write: if approvedOwner(shopId) && docId in ['invoice', 'notifications', 'preferences'];
       }
 
+      // ---------- shop partners (collectors / payers) ----------
+      match /partners/{partnerId} {
+        allow read: if approvedOwner(shopId);
+        allow create: if approvedOwner(shopId)
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.role in ['OWNER', 'PARTNER', 'AUTHORIZED_COLLECTOR']
+          && request.resource.data.active is bool;
+        allow update: if approvedOwner(shopId)
+          && unchanged(['created_at'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.role in ['OWNER', 'PARTNER', 'AUTHORIZED_COLLECTOR']
+          && request.resource.data.active is bool;
+        allow delete: if false;
+      }
+
       // ---------- stock & production ----------
       match /stockMovements/{id} {
         allow read, write: if approvedOwner(shopId);
@@ -420,13 +457,57 @@ service cloud.firestore {
     match /feedback/{id} {
       allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.keys().hasOnly(['uid', 'shop_id', 'shop_name', 'category', 'message', 'status', 'created_at'])
+        && request.resource.data.status in ['SUBMITTED', 'NEW']
+        && request.resource.data.keys().hasOnly([
+          'uid', 'user_email', 'shop_id', 'shop_name', 'category', 'subject',
+          'description', 'message', 'priority', 'status', 'app_version', 'platform',
+          'attachment_data_url', 'attachment_name', 'assigned_admin', 'admin_response',
+          'created_at', 'updated_at', 'resolved_at'
+        ])
         && request.resource.data.message is string
         && request.resource.data.message.size() > 0
-        && request.resource.data.message.size() <= 2000;
+        && request.resource.data.message.size() <= 4000
+        && (!('attachment_data_url' in request.resource.data)
+            || request.resource.data.attachment_data_url == null
+            || (request.resource.data.attachment_data_url is string
+                && request.resource.data.attachment_data_url.size() <= 450000));
       allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
-      allow update: if isSupportOrAbove() && onlyChanges(['status', 'updated_by', 'updated_at']);
+      allow update: if (
+        isSupportOrAbove()
+        && onlyChanges(['status', 'assigned_admin', 'admin_response', 'updated_by', 'updated_at', 'resolved_at'])
+      ) || (
+        signedIn()
+        && resource.data.uid == request.auth.uid
+        && onlyChanges(['updated_at'])
+      );
       allow delete: if false;
+
+      match /replies/{replyId} {
+        allow read: if isAdmin() || (signedIn() && get(/databases/$(database)/documents/feedback/$(id)).data.uid == request.auth.uid);
+        allow create: if (
+          isSupportOrAbove()
+          && request.resource.data.author_uid == request.auth.uid
+          && request.resource.data.author_role == 'ADMIN'
+          && request.resource.data.message is string && request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 2000
+        ) || (
+          signedIn()
+          && get(/databases/$(database)/documents/feedback/$(id)).data.uid == request.auth.uid
+          && request.resource.data.author_uid == request.auth.uid
+          && request.resource.data.author_role == 'OWNER'
+          && request.resource.data.message is string && request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 2000
+        );
+        allow update, delete: if false;
+      }
+
+      match /internalNotes/{noteId} {
+        allow read: if isAdmin();
+        allow create: if isSupportOrAbove()
+          && request.resource.data.author_uid == request.auth.uid
+          && request.resource.data.note is string
+          && request.resource.data.note.size() > 0
+          && request.resource.data.note.size() <= 2000;
+        allow update, delete: if false;
+      }
     }
   }
 }

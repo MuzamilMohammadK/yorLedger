@@ -35,10 +35,13 @@ export const DuesPage: React.FC = () => {
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
   const [showFilters, setShowFilters] = useState(false);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 25;
   const listScrollRef = useRef<HTMLDivElement>(null);
   const rs = (p: number) => formatPaiseToINR(p, true);
 
   useEffect(() => {
+    setPage(1);
     if (listScrollRef.current) listScrollRef.current.scrollTop = 0;
   }, [tab, dir, q, partyId, billFrom, billTo, dueFrom, dueTo]);
 
@@ -174,86 +177,251 @@ export const DuesPage: React.FC = () => {
       {bills === null && <p className="py-8 text-center text-base text-slate-500">{t('loading')}</p>}
       {bills && !list.length && <p className="py-10 text-center text-lg text-slate-500">{t('nothing_pending')}</p>}
 
-      {list.length > 0 && (
-        <div ref={listScrollRef} className="md:flex-1 md:min-h-0 md:overflow-y-auto pb-4">
-          <div className="grid gap-3 lg:grid-cols-2">
-        {list.map(b => {
-          const st = statusOf(b);
-          const collect = b.type === 'SALE';
-          const credit = b.grand_total_paise - (b.return_paise ?? 0) - b.paid_paise;
-          const retTaxPaise = (b.returns ?? []).reduce(
-            (s, r) => s + (r.tax_paise ?? ((r.cgst_paise ?? 0) + (r.sgst_paise ?? 0) + (r.igst_paise ?? 0))),
-            0
-          );
-          return (
-            <article key={b.id} className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3 min-w-0">
-              <button onClick={() => navigate(`/history?bill=${b.id}`)} className="w-full text-left">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-lg font-bold text-slate-900 truncate">{b.party_name}</p>
-                    <p className="text-sm text-slate-600">{t(`kind_${b.type}` as any)} · #{b.invoice_number} · {fmtDate(b.invoice_date)}{b.due_date ? ` · ${t('due_date')} ${fmtDate(b.due_date)}` : ''}</p>
-                  </div>
-                  <StatusBadge status={st} className="shrink-0" />
-                </div>
-                <div className="mt-2 grid grid-cols-3 gap-2 text-sm text-slate-600 [&>span]:min-w-0">
-                  <span>{t('bill_total')}<b className="block text-base text-slate-900 tabular-nums">{rs(b.grand_total_paise)}</b></span>
-                  <span>
-                    {t('returned')}
-                    <b className="block text-base text-slate-900 tabular-nums">{rs(b.return_paise ?? 0)}</b>
-                    {(b.return_paise ?? 0) > 0 && retTaxPaise > 0 && (
-                      <span className="block text-[11px] text-slate-500">incl. GST {rs(retTaxPaise)}</span>
-                    )}
-                  </span>
-                  <span>
-                    {t('paid')}
-                    <b className="block text-base text-slate-900 tabular-nums">{rs(b.paid_paise)}</b>
-                    {b.payments && b.payments.length > 0 && (
-                      <span className="block text-xs font-normal text-emerald-700">
-                        {fmtDate(b.payments[b.payments.length - 1].payment_date)}
-                      </span>
-                    )}
-                  </span>
-                </div>
-                {b.payments && b.payments.length > 0 && (
-                  <div className="mt-2 pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
-                    <span className="font-semibold text-slate-700">Payment date(s):</span>
-                    {b.payments.map((p, idx) => (
-                      <span key={p.id || idx} className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
-                        {fmtDate(p.payment_date)}: <b className="text-emerald-700 tabular-nums">{rs(p.amount_paise)}</b>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <div className="mt-2">
-                  <span className="block text-[11px] font-semibold text-slate-500">
-                    {tab === 'completed' && credit < 0
-                      ? (collect ? 'Refund / credit due to customer' : 'Refund / credit due from supplier')
-                      : 'Balance due'}
-                  </span>
-                  <p className={`text-2xl font-extrabold tabular-nums ${tab === 'completed' && credit < 0 ? 'text-indigo-700' : collect ? 'text-emerald-700' : 'text-rose-700'}`}>
-                    {tab === 'pending' ? rs(b.pending_paise) : credit < 0 ? rs(-credit) : rs(0)}
-                  </p>
-                </div>
-              </button>
-              {tab === 'pending' && (
-                <div className="flex gap-2">
-                  <button onClick={() => shell.openPayment(b.id)} className={`flex-1 h-12 rounded-xl text-white text-base font-bold ${collect ? 'bg-emerald-700' : 'bg-rose-700'}`}>
-                    {collect ? t('collect') : t('pay')}
+      {list.length > 0 && (() => {
+        const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+        const currentPage = Math.min(page, totalPages);
+        const paged = list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+        return (
+          <div className="md:flex-1 md:min-h-0 flex flex-col min-w-0">
+            <div ref={listScrollRef} className="md:flex-1 md:min-h-0 md:overflow-auto rounded-xl border border-slate-200 bg-white">
+              {/* Desktop: Compact full-width ERP accounting table */}
+              <table className="hidden md:table w-full border-collapse text-left" data-testid="dues-table">
+                <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2.5">Party Name / Bill Number</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Bill Date</th>
+                    <th className="px-3 py-2.5 text-right whitespace-nowrap">Bill Amount</th>
+                    <th className="px-3 py-2.5 text-right whitespace-nowrap">Returned</th>
+                    <th className="px-3 py-2.5 text-right whitespace-nowrap">Paid</th>
+                    <th className="px-3 py-2.5 text-right whitespace-nowrap">Balance Due</th>
+                    <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                    <th className="px-3 py-2.5 text-right whitespace-nowrap">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 text-[13px] text-slate-800">
+                  {paged.map(b => {
+                    const st = statusOf(b);
+                    const collect = b.type === 'SALE';
+                    const isOverdue = st === 'OVERDUE' && tab === 'pending';
+                    const credit = b.grand_total_paise - (b.return_paise ?? 0) - b.paid_paise;
+                    const retTaxPaise = (b.returns ?? []).reduce(
+                      (s, r) => s + (r.tax_paise ?? ((r.cgst_paise ?? 0) + (r.sgst_paise ?? 0) + (r.igst_paise ?? 0))),
+                      0
+                    );
+                    const lastPayDate = b.payments && b.payments.length > 0 ? b.payments[b.payments.length - 1].payment_date : null;
+                    const dueDisplay = tab === 'pending' ? rs(b.pending_paise) : credit < 0 ? rs(-credit) : rs(0);
+                    const dueCls =
+                      tab === 'completed' && credit < 0
+                        ? 'text-indigo-700'
+                        : isOverdue
+                          ? 'text-rose-600'
+                          : tab === 'completed'
+                            ? 'text-slate-500'
+                            : collect
+                              ? 'text-emerald-700'
+                              : 'text-rose-700';
+
+                    return (
+                      <tr key={b.id} className="h-[58px] hover:bg-slate-50/80 transition-colors">
+                        <td className="px-3 py-2 min-w-[200px] max-w-[280px]">
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/history?bill=${b.id}`)}
+                            className="text-left w-full group"
+                          >
+                            <div className="font-semibold text-slate-900 group-hover:text-indigo-700 truncate">
+                              {b.party_name}
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {t(`kind_${b.type}` as any)} · #{b.invoice_number}
+                              {b.due_date ? ` · Due ${fmtDate(b.due_date)}` : ''}
+                            </div>
+                          </button>
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap text-xs text-slate-600">
+                          {fmtDate(b.invoice_date)}
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap font-medium tabular-nums text-slate-900">
+                          {rs(b.grand_total_paise)}
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums text-slate-700">
+                          <div>{rs(b.return_paise ?? 0)}</div>
+                          {(b.return_paise ?? 0) > 0 && retTaxPaise > 0 && (
+                            <div className="text-[10px] text-slate-400">incl. GST {rs(retTaxPaise)}</div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums text-slate-700">
+                          <div>{rs(b.paid_paise)}</div>
+                          {lastPayDate && (
+                            <div className="text-[10px] text-emerald-700" title={`${b.payments!.length} payment(s)`}>
+                              {fmtDate(lastPayDate)}{b.payments!.length > 1 ? ` (${b.payments!.length})` : ''}
+                            </div>
+                          )}
+                        </td>
+                        <td className={`px-3 py-2 text-right whitespace-nowrap font-bold tabular-nums ${dueCls}`}>
+                          <div>{dueDisplay}</div>
+                          {tab === 'completed' && credit < 0 && (
+                            <div className="text-[10px] font-medium text-indigo-600">Credit due</div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-center whitespace-nowrap">
+                          <StatusBadge status={st} />
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {tab === 'pending' ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => shell.openPayment(b.id)}
+                                  className={`h-7 px-2.5 rounded-lg text-white text-xs font-bold transition-colors ${
+                                    collect ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-rose-700 hover:bg-rose-800'
+                                  }`}
+                                >
+                                  {collect ? t('collect') : t('pay')}
+                                </button>
+                                {collect && phoneOf.get(b.party_id) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openWhatsApp(phoneOf.get(b.party_id)!, reminderMessage(shop?.name ?? '', b.party_name, b))}
+                                    title={t('remind')}
+                                    aria-label={`${t('remind')} ${b.party_name}`}
+                                    className="h-7 w-7 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white inline-flex items-center justify-center"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/history?bill=${b.id}`)}
+                                className="h-7 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+                              >
+                                Details
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+
+              {/* Mobile: Compact stacked rows with same hierarchy (no 2-column card grid) */}
+              <div className="md:hidden divide-y divide-slate-200" data-testid="dues-mobile-list">
+                {paged.map(b => {
+                  const st = statusOf(b);
+                  const collect = b.type === 'SALE';
+                  const isOverdue = st === 'OVERDUE' && tab === 'pending';
+                  const credit = b.grand_total_paise - (b.return_paise ?? 0) - b.paid_paise;
+                  const dueDisplay = tab === 'pending' ? rs(b.pending_paise) : credit < 0 ? rs(-credit) : rs(0);
+                  const dueCls =
+                    tab === 'completed' && credit < 0
+                      ? 'text-indigo-700'
+                      : isOverdue
+                        ? 'text-rose-600'
+                        : tab === 'completed'
+                          ? 'text-slate-500'
+                          : collect
+                            ? 'text-emerald-700'
+                            : 'text-rose-700';
+
+                  return (
+                    <div key={b.id} className="px-3 py-2.5 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/history?bill=${b.id}`)}
+                          className="min-w-0 text-left flex-1"
+                        >
+                          <p className="text-sm font-bold text-slate-900 truncate">{b.party_name}</p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {t(`kind_${b.type}` as any)} · #{b.invoice_number} · {fmtDate(b.invoice_date)}
+                          </p>
+                        </button>
+                        <StatusBadge status={st} className="shrink-0" />
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1.5 text-[11px] text-slate-600">
+                        <div>
+                          <span className="text-slate-400 block">Bill</span>
+                          <span className="font-semibold text-slate-800 tabular-nums">{rs(b.grand_total_paise)}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Ret</span>
+                          <span className="font-semibold text-slate-800 tabular-nums">{rs(b.return_paise ?? 0)}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Paid</span>
+                          <span className="font-semibold text-slate-800 tabular-nums">{rs(b.paid_paise)}</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-slate-400 block">Due</span>
+                          <span className={`font-bold tabular-nums ${dueCls}`}>{dueDisplay}</span>
+                        </div>
+                      </div>
+
+                      {tab === 'pending' && (
+                        <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                          {collect && phoneOf.get(b.party_id) && (
+                            <button
+                              type="button"
+                              onClick={() => openWhatsApp(phoneOf.get(b.party_id)!, reminderMessage(shop?.name ?? '', b.party_name, b))}
+                              className="h-7 px-2.5 rounded-lg bg-[#25D366] text-white text-xs font-bold inline-flex items-center gap-1"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" /> {t('remind')}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => shell.openPayment(b.id)}
+                            className={`h-7 px-3 rounded-lg text-white text-xs font-bold ${
+                              collect ? 'bg-emerald-700' : 'bg-rose-700'
+                            }`}
+                          >
+                            {collect ? t('collect') : t('pay')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {totalPages > 1 && (
+              <div className="shrink-0 flex items-center justify-between pt-2 text-xs text-slate-600">
+                <span>
+                  Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, list.length)} of {list.length}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={currentPage <= 1}
+                    onClick={() => setPage(p => Math.max(1, p - 1))}
+                    className="h-7 px-2.5 rounded-lg border border-slate-200 bg-white font-semibold disabled:opacity-40"
+                  >
+                    Prev
                   </button>
-                  {collect && phoneOf.get(b.party_id) && (
-                    <button onClick={() => openWhatsApp(phoneOf.get(b.party_id)!, reminderMessage(shop?.name ?? '', b.party_name, b))}
-                      className="h-12 px-4 rounded-xl bg-[#25D366] text-white text-base font-bold flex items-center gap-2">
-                      <MessageCircle className="w-5 h-5" /> {t('remind')}
-                    </button>
-                  )}
+                  <span className="px-2 font-semibold">
+                    {currentPage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                    className="h-7 px-2.5 rounded-lg border border-slate-200 bg-white font-semibold disabled:opacity-40"
+                  >
+                    Next
+                  </button>
                 </div>
-              )}
-            </article>
-          );
-        })}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

@@ -37,7 +37,7 @@ const KpiCard: React.FC<{ label: string; value: string | number; trend: string; 
   );
 };
 
-export const AdminOverviewView: React.FC<{ onGoPending: () => void }> = ({ onGoPending }) => {
+export const AdminOverviewView: React.FC<{ onGoPending: () => void; onGoAllShops?: () => void }> = ({ onGoPending, onGoAllShops }) => {
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -93,11 +93,17 @@ export const AdminOverviewView: React.FC<{ onGoPending: () => void }> = ({ onGoP
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <KpiCard
-          label="Total shops (excl. test)"
-          value={data.total_shops}
-          trend={`Approved: ${data.approved_shops} · Suspended: ${data.suspended_shops}`}
-        />
+        <div
+          onClick={onGoAllShops}
+          className={onGoAllShops ? 'cursor-pointer transition-transform hover:scale-[1.01]' : ''}
+          title={onGoAllShops ? 'Click to view all shops' : undefined}
+        >
+          <KpiCard
+            label="Total shops (excl. test)"
+            value={data.total_shops}
+            trend={`Approved: ${data.approved_shops} · Suspended: ${data.suspended_shops}`}
+          />
+        </div>
         <div
           onClick={onGoPending}
           className="cursor-pointer transition-transform hover:scale-[1.01]"

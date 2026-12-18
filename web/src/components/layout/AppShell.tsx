@@ -21,6 +21,7 @@ import { RecordPaymentModal } from '../dues/RecordPaymentModal';
 import { ScanBillSheet } from '../scan/ScanBillSheet';
 import { startReminders } from '../../lib/reminders';
 import { isAndroidApp } from '../../lib/platform';
+import { NotificationCentre } from './NotificationCentre';
 
 interface ShellApi {
   openNewBill: (opts?: { partyId?: string; kind?: BillKind; draft?: Partial<DraftBill> }) => void;
@@ -81,7 +82,16 @@ export const AppShell: React.FC = () => {
     );
   }, []);
   const parties: Party[] = partyData?.parties ?? [];
-  const { alerts, unread, markRead } = useAlerts(isApproved);
+  const {
+    notifications,
+    unread,
+    loading: notifLoading,
+    error: notifError,
+    markRead,
+    markUnread,
+    markAllRead,
+    dismissAlert
+  } = useAlerts(isApproved);
 
   // Due reminders as phone / desktop notifications, in the chosen language.
   useEffect(() => (isApproved ? startReminders(t) : undefined), [isApproved, lang]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -197,14 +207,41 @@ export const AppShell: React.FC = () => {
               <p className="md:hidden text-lg font-extrabold text-indigo-800 leading-tight">YorLedger</p>
               <p className="text-sm md:text-base text-slate-600 truncate">{shop?.name}</p>
             </div>
-            <div className="flex items-center gap-1">
-            <button onClick={() => setAlertsOpen(true)} aria-label={t('alerts')}
-              className="relative w-12 h-12 rounded-full hover:bg-slate-100 flex items-center justify-center">
+            <div className="flex items-center gap-1 relative">
+            <button
+              type="button"
+              data-notif-bell="true"
+              onClick={() => setAlertsOpen(o => !o)}
+              aria-label={t('alerts')}
+              aria-expanded={alertsOpen}
+              className="relative w-12 h-12 rounded-full hover:bg-slate-100 flex items-center justify-center"
+            >
               <Bell className="w-6 h-6 text-slate-700" />
               {unread > 0 && (
-                <span className="absolute top-1 right-1 min-w-[20px] h-5 px-1 rounded-full bg-rose-600 text-white text-xs font-bold flex items-center justify-center">{unread}</span>
+                <span className="absolute top-1 right-1 min-w-[20px] h-5 px-1 rounded-full bg-rose-600 text-white text-xs font-bold flex items-center justify-center" data-testid="notif-bell-badge">{unread}</span>
               )}
             </button>
+            <NotificationCentre
+              open={alertsOpen}
+              onClose={() => setAlertsOpen(false)}
+              notifications={notifications}
+              unreadCount={unread}
+              loading={notifLoading}
+              error={notifError}
+              onMarkRead={markRead}
+              onMarkUnread={markUnread}
+              onMarkAllRead={markAllRead}
+              onDismiss={dismissAlert}
+              onOpenNotification={n => {
+                markRead(n.id);
+                setAlertsOpen(false);
+                if (n.actionType === 'OPEN_PAYMENT' && n.recordId) {
+                  shell.openPayment(n.recordId);
+                } else if (n.actionRoute) {
+                  navigate(n.actionRoute);
+                }
+              }}
+            />
             <NavLink to="/settings" aria-label={t('profile')} title={t('profile')}
               className="w-12 h-12 rounded-full flex items-center justify-center">
               <span className="w-10 h-10 rounded-full bg-indigo-700 text-white text-lg font-bold flex items-center justify-center">
@@ -219,24 +256,54 @@ export const AppShell: React.FC = () => {
               ? 'flex-1 min-h-0 w-full px-3 sm:px-4 md:px-6 pt-3 sm:pt-4 md:pt-5 pb-28 md:pb-4 flex flex-col overflow-y-auto overflow-x-hidden md:overflow-hidden'
               : 'flex-1 min-h-0 w-full px-3 sm:px-4 md:px-6 py-3 sm:py-4 md:py-5 pb-28 md:pb-8 overflow-y-auto overflow-x-hidden'
           }>
-            {appUpdate?.waitingWorker && !appUpdate.bannerDismissed && (
-              <div className="mb-3 rounded-xl border border-indigo-300 bg-indigo-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-indigo-950">
-                <span>A new version is available.</span>
+            {(appUpdate?.status === 'update_available' || appUpdate?.status === 'update_required') && !appUpdate.bannerDismissed && (
+              <div
+                data-testid="app-update-banner"
+                className={`mb-3 rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold ${
+                  appUpdate.status === 'update_required'
+                    ? 'border-rose-300 bg-rose-50 text-rose-950'
+                    : 'border-indigo-300 bg-indigo-50 text-indigo-950'
+                }`}
+              >
+                <div className="min-w-0">
+                  <span className="font-bold">
+                    {appUpdate.status === 'update_required' ? 'Required Update Available' : 'Update Available'}
+                  </span>
+                  {appUpdate.latestVersion && (
+                    <span className="ml-2 font-normal">
+                      Installed v{appUpdate.installedVersion} → Latest v{appUpdate.latestVersion}
+                    </span>
+                  )}
+                  {appUpdate.remoteManifest?.title && (
+                    <span className="hidden sm:inline ml-2 opacity-80">· {appUpdate.remoteManifest.title}</span>
+                  )}
+                </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => applyAppUpdate()}
-                    className="px-3 py-1 rounded-lg bg-indigo-700 text-white font-bold hover:bg-indigo-800"
+                    onClick={() => navigate('/settings?section=update')}
+                    className="px-2.5 py-1 rounded-lg border border-indigo-300 bg-white text-indigo-800 font-semibold hover:bg-indigo-100"
                   >
-                    Update
+                    View Changes
                   </button>
-                  <button
-                    type="button"
-                    onClick={dismissUpdateBanner}
-                    className="px-2 py-1 rounded-lg text-indigo-700 hover:bg-indigo-100"
-                  >
-                    Dismiss
-                  </button>
+                  {(appUpdate.canApplyInBrowser || appUpdate.waitingWorker) && (
+                    <button
+                      type="button"
+                      onClick={() => applyAppUpdate()}
+                      className="px-3 py-1 rounded-lg bg-indigo-700 text-white font-bold hover:bg-indigo-800"
+                    >
+                      Update Now
+                    </button>
+                  )}
+                  {appUpdate.status !== 'update_required' && (
+                    <button
+                      type="button"
+                      onClick={dismissUpdateBanner}
+                      className="px-2 py-1 rounded-lg text-indigo-700 hover:bg-indigo-100"
+                    >
+                      Dismiss
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -293,36 +360,6 @@ export const AppShell: React.FC = () => {
             <button onClick={doLogout} className="w-full mt-3 h-12 rounded-xl border-2 border-slate-200 text-base font-semibold text-rose-700 flex items-center justify-center gap-2">
               <LogOut className="w-5 h-5" /> {t('logout')}
             </button>
-          </div>
-        </Sheet>
-      )}
-
-      {alertsOpen && (
-        <Sheet title={t('alerts')} onClose={() => setAlertsOpen(false)}>
-          <div className="p-4 space-y-2">
-            {!alerts.length && <p className="py-8 text-center text-base text-slate-500">{t('no_alerts')}</p>}
-            {alerts.map(a => {
-              if (a.kind === 'DUE' && a.bill) {
-                const b = a.bill;
-                const msg = b.type === 'SALE' ? t('alert_collect', { amount: rs(b.pending_paise), party: b.party_name })
-                                              : t('alert_pay', { amount: rs(b.pending_paise), party: b.party_name });
-                return (
-                  <button key={a.id} onClick={() => { setAlertsOpen(false); shell.openPayment(b.id); }}
-                    className={`w-full text-left p-3 rounded-xl border-2 ${b.type === 'SALE' ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'}`}>
-                    <p className="text-base font-semibold text-slate-900">{msg}</p>
-                    <p className="text-sm text-slate-600">{t('bill_ref', { no: b.invoice_number })} · {t('due_on', { date: b.due_date ?? '' })}</p>
-                  </button>
-                );
-              }
-              return (
-                <div key={a.id} onClick={() => markRead(a.id)}
-                  className={`p-3 rounded-xl border-2 ${a.read ? 'border-slate-200' : 'border-indigo-300 bg-indigo-50'}`}>
-                  <p className="text-base text-slate-900">
-                    {a.kind === 'SHOP_APPROVED' ? t('alert_approved') : t('alert_rejected', { reason: a.reason ?? '' })}
-                  </p>
-                </div>
-              );
-            })}
           </div>
         </Sheet>
       )}

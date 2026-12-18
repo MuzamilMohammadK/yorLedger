@@ -6,7 +6,7 @@
 // Spark free tier (50k reads/day) while every screen reads from memory.
 import { collection, onSnapshot, Unsubscribe } from 'firebase/firestore';
 import {
-  Party, PaymentRecord, ReturnRecord, Transaction, TransactionItem, PaymentStatus,
+  Party, PaymentRecord, ReturnRecord, ShopPartner, Transaction, TransactionItem, PaymentStatus,
   StockMovement, PolishingBatch
 } from '@yorbalance/shared';
 import { db, auth } from '../firebase';
@@ -18,7 +18,7 @@ type Raw = Record<string, any> & { id: string };
 
 const COLLECTIONS = [
   'parties', 'bills', 'payments', 'returns',
-  'stockMovements', 'polishing'
+  'stockMovements', 'polishing', 'partners'
 ] as const;
 type Col = typeof COLLECTIONS[number];
 
@@ -28,14 +28,14 @@ type Col = typeof COLLECTIONS[number];
  * keep the app working instead of failing `ready()` for every screen.
  */
 const NON_BLOCKING = new Set<Col>([
-  'stockMovements', 'polishing'
+  'stockMovements', 'polishing', 'partners'
 ]);
 
 class ShopCache {
   private shopId: string | null = null;
   private raw: Record<Col, Map<string, Raw>> = {
     parties: new Map(), bills: new Map(), payments: new Map(), returns: new Map(),
-    stockMovements: new Map(), polishing: new Map()
+    stockMovements: new Map(), polishing: new Map(), partners: new Map()
   };
   private loaded = new Set<Col>();
   private unsubs: Unsubscribe[] = [];
@@ -52,6 +52,7 @@ class ShopCache {
     returns?: ReturnRecord[];
     stockMovements?: StockMovement[];
     polishing?: PolishingBatch[];
+    partners?: ShopPartner[];
   } = {};
 
   get currentShopId() { return this.shopId; }
@@ -342,9 +343,30 @@ class ShopCache {
       deposit_date: p.deposit_date ?? null,
       clearing_status: p.mode === 'CHEQUE' ? (p.clearing_status ?? 'PENDING') : null,
       collected_by: p.collected_by ?? null,
+      partner_id: p.partner_id ?? null,
+      partner_name_snapshot: p.partner_name_snapshot ?? p.collected_by ?? null,
+      payment_direction: p.payment_direction ?? null,
       notes: p.notes ?? null,
       created_at: toIso(p.created_at) ?? payment_date
     };
+  }
+
+  shopPartners(includeInactive = false): ShopPartner[] {
+    if (!this.memo.partners) {
+      this.memo.partners = [...this.raw.partners.values()]
+        .map(r => ({
+          id: r.id,
+          shop_id: this.shopId!,
+          name: String(r.name ?? '').trim(),
+          phone: r.phone ?? null,
+          role: (r.role === 'OWNER' || r.role === 'PARTNER' || r.role === 'AUTHORIZED_COLLECTOR') ? r.role : 'PARTNER',
+          active: r.active !== false,
+          created_at: toIso(r.created_at) ?? todayIST(),
+          updated_at: toIso(r.updated_at) ?? undefined
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return includeInactive ? this.memo.partners : this.memo.partners.filter(p => p.active);
   }
 
   private toTransaction(b: Raw, pays: PaymentRecord[], rets: ReturnRecord[]): Transaction {

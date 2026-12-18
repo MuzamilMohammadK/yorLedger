@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { validatePayment } from '../payment.js';
+import { computeInitialPaymentSummary, validateInitialPayment, validatePayment } from '../payment.js';
 
 const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
@@ -41,4 +41,44 @@ test('partial payment retains valid payment_date and does not allow future dates
 
   const futureCash = validatePayment({ mode: 'CASH', bill_id: 'b', amount: 350, paid_on: '2099-12-31', collected_by: 'Cashier' }, 1000);
   assert.strictEqual(futureCash.paid_on, 'Payment date cannot be in the future');
+});
+
+test('Job Work initial payment: Fully Paid, Partially Paid, Unpaid & validation', () => {
+  const today = todayIST();
+  const billTotal = 5250000; // ₹52,500
+
+  // TEST 1: Fully Paid
+  assert.deepStrictEqual(
+    validateInitialPayment({ status: 'FULLY_PAID', mode: 'CASH', amount: billTotal, paid_on: today, collected_by: 'Owner' }, billTotal, today),
+    {}
+  );
+  assert.deepStrictEqual(
+    computeInitialPaymentSummary('FULLY_PAID', billTotal, billTotal),
+    { paidTotal: 5250000, amountDue: 0, billStatus: 'SETTLED' }
+  );
+
+  // TEST 2: Partially Paid (₹30,000 of ₹52,500)
+  assert.deepStrictEqual(
+    validateInitialPayment({ status: 'PARTIALLY_PAID', mode: 'NEFT', amount: 3000000, utr_no: 'UTR123456', txn_date: today }, billTotal, today),
+    {}
+  );
+  assert.deepStrictEqual(
+    computeInitialPaymentSummary('PARTIALLY_PAID', billTotal, 3000000),
+    { paidTotal: 3000000, amountDue: 2250000, billStatus: 'PENDING' }
+  );
+
+  // TEST 3: Unpaid / Pay Later
+  assert.deepStrictEqual(validateInitialPayment({ status: 'UNPAID' }, billTotal, today), {});
+  assert.deepStrictEqual(
+    computeInitialPaymentSummary('UNPAID', billTotal, 0),
+    { paidTotal: 0, amountDue: 5250000, billStatus: 'PENDING' }
+  );
+
+  // TEST 6: Invalid entries rejected
+  assert.ok(validateInitialPayment({ status: 'PARTIALLY_PAID', mode: 'CASH', amount: -100, paid_on: today, collected_by: 'Owner' }, billTotal, today).payment_amount);
+  assert.ok(validateInitialPayment({ status: 'PARTIALLY_PAID', mode: 'CASH', amount: 0, paid_on: today, collected_by: 'Owner' }, billTotal, today).payment_amount);
+  assert.ok(validateInitialPayment({ status: 'PARTIALLY_PAID', mode: 'CASH', amount: billTotal, paid_on: today, collected_by: 'Owner' }, billTotal, today).payment_amount);
+  assert.ok(validateInitialPayment({ status: 'PARTIALLY_PAID', mode: 'CASH', amount: billTotal + 100, paid_on: today, collected_by: 'Owner' }, billTotal, today).payment_amount);
+  assert.ok(validateInitialPayment({ status: 'FULLY_PAID', mode: 'CASH', amount: 3000000, paid_on: today, collected_by: 'Owner' }, billTotal, today).payment_amount);
+  assert.ok(validateInitialPayment({ status: 'FULLY_PAID', mode: 'CASH', amount: billTotal, paid_on: today, collected_by: '' }, billTotal, today).payment_collected_by);
 });

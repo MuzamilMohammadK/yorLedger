@@ -165,10 +165,101 @@ test('PURCHASE invoice numbers may repeat', async () => {
   await assertSucceeds(db.doc('shops/sA/bills/p2').set(bill('PURCHASE', 77)));
 });
 
-test('bill totals must add up and a new bill cannot start paid', async () => {
+test('bill totals must add up and a new bill cannot start paid (except JOB_WORK with atomic payment)', async () => {
   const db = as(A);
   await assertFails(db.doc('shops/sA/bills/x').set(bill('PURCHASE', 5, { grand_total: 999 })));
   await assertFails(db.doc('shops/sA/bills/x').set(bill('PURCHASE', 5, { paid_total: 1000, amount_due: 209000 })));
+
+  // Unpaid JOB_WORK bill
+  await assertSucceeds(db.doc('shops/sA/bills/jw_unpaid').set(bill('JOB_WORK', 9)));
+
+  // JOB_WORK with atomic initial partial payment + audit records
+  const jwPartial = db.batch();
+  jwPartial.set(db.doc('shops/sA/bills/jw_part'), bill('JOB_WORK', 10, {
+    paid_total: 100000, amount_due: 110000, status: 'PENDING', last_op: 'jw_pay_1'
+  }));
+  jwPartial.set(db.doc('shops/sA/payments/jw_pay_1'), {
+    bill_id: 'jw_part', party_id: 'p1', amount: 100000, mode: 'CASH', paid_on: '2026-11-11', collected_by: 'Owner', created_at: now
+  });
+  jwPartial.set(db.doc('shops/sA/audit/jw_aud_1'), {
+    actor_uid: A.uid, entity: 'bill', entity_id: 'jw_part', action: 'CREATE', before: null, after: { paid_total: 100000 }, at: now
+  });
+  jwPartial.set(db.doc('shops/sA/audit/jw_aud_2'), {
+    actor_uid: A.uid, entity: 'payment', entity_id: 'jw_pay_1', action: 'CREATE', before: { amount_due: 210000 }, after: { amount: 100000 }, at: now
+  });
+  await assertSucceeds(jwPartial.commit());
+
+  // JOB_WORK with atomic initial full payment -> SETTLED + audit records
+  const jwFull = db.batch();
+  jwFull.set(db.doc('shops/sA/bills/jw_full'), bill('JOB_WORK', 11, {
+    paid_total: 210000, amount_due: 0, status: 'SETTLED', last_op: 'jw_pay_2'
+  }));
+  jwFull.set(db.doc('shops/sA/payments/jw_pay_2'), {
+    bill_id: 'jw_full', party_id: 'p1', amount: 210000, mode: 'CASH', paid_on: '2026-11-11', collected_by: 'Owner', created_at: now
+  });
+  jwFull.set(db.doc('shops/sA/audit/jw_aud_3'), {
+    actor_uid: A.uid, entity: 'bill', entity_id: 'jw_full', action: 'CREATE', before: null, after: { paid_total: 210000 }, at: now
+  });
+  jwFull.set(db.doc('shops/sA/audit/jw_aud_4'), {
+    actor_uid: A.uid, entity: 'payment', entity_id: 'jw_pay_2', action: 'CREATE', before: { amount_due: 210000 }, after: { amount: 210000 }, at: now
+  });
+  await assertSucceeds(jwFull.commit());
+
+  // Mismatched paid_total vs payment amount must fail and roll back all writes
+  const jwBad = db.batch();
+  jwBad.set(db.doc('shops/sA/bills/jw_bad'), bill('JOB_WORK', 12, {
+    paid_total: 150000, amount_due: 60000, status: 'PENDING', last_op: 'jw_pay_bad'
+  }));
+  jwBad.set(db.doc('shops/sA/payments/jw_pay_bad'), {
+    bill_id: 'jw_bad', party_id: 'p1', amount: 100000, mode: 'CASH', paid_on: '2026-11-11', collected_by: 'Owner', created_at: now
+  });
+  jwBad.set(db.doc('shops/sA/audit/jw_aud_bad'), {
+    actor_uid: A.uid, entity: 'bill', entity_id: 'jw_bad', action: 'CREATE', before: null, after: {}, at: now
+  });
+  await assertFails(jwBad.commit());
+  assert.equal((await db.doc('shops/sA/bills/jw_bad').get()).exists, false);
+  assert.equal((await db.doc('shops/sA/payments/jw_pay_bad').get()).exists, false);
+  assert.equal((await db.doc('shops/sA/audit/jw_aud_bad').get()).exists, false);
+});
+
+// ---------------- shop partners ----------------
+
+test('approved owner can manage shop partners; cannot delete; other shop denied', async () => {
+  const db = as(A);
+  await assertSucceeds(db.doc('shops/sA/partners/p_madhu').set({
+    name: 'Madhu', phone: null, role: 'PARTNER', active: true, created_at: now, updated_at: now
+  }));
+  await assertSucceeds(db.doc('shops/sA/partners/p_madhu').update({
+    name: 'Madhu K', active: false, updated_at: now
+  }));
+  await assertFails(db.doc('shops/sA/partners/p_madhu').delete());
+  await assertFails(as(B).doc('shops/sA/partners/p_madhu').get());
+  await assertFails(as(B).doc('shops/sA/partners/p_x').set({
+    name: 'X', role: 'PARTNER', active: true, created_at: now
+  }));
+});
+
+// ---------------- feedback ----------------
+
+test('feedback allows owner submit/read/reply; internalNotes are admin-only', async () => {
+  const dbA = as(A);
+  await assertSucceeds(dbA.doc('feedback/fb1').set({
+    uid: A.uid, user_email: A.email, shop_id: 'sA', shop_name: 'Shop A',
+    category: 'BUG_REPORT', subject: 'Test', description: 'Details', message: 'Details',
+    priority: 'HIGH', status: 'SUBMITTED', app_version: '1.3.0', platform: 'Web',
+    attachment_data_url: null, attachment_name: null, assigned_admin: null, admin_response: null,
+    created_at: now, updated_at: now, resolved_at: null
+  }));
+  await assertSucceeds(dbA.doc('feedback/fb1').get());
+  await assertFails(as(B).doc('feedback/fb1').get());
+  await assertFails(dbA.doc('feedback/fb1').update({ status: 'RESOLVED', updated_at: now }));
+  await assertSucceeds(dbA.doc('feedback/fb1/replies/r1').set({
+    author_uid: A.uid, author_email: A.email, author_role: 'OWNER', message: 'More info', created_at: now
+  }));
+  await assertFails(dbA.doc('feedback/fb1/internalNotes/n1').get());
+  await assertFails(dbA.doc('feedback/fb1/internalNotes/n1').set({
+    author_uid: A.uid, author_email: A.email, note: 'Forge', created_at: now
+  }));
 });
 
 test('tax snapshot and items are immutable; bills are never hard-deleted', async () => {

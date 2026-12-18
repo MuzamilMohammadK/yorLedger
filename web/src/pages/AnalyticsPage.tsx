@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ShoppingBag, TrendingUp, Scissors, BarChart3, ChevronRight } from 'lucide-react';
+import { ShoppingBag, TrendingUp, Scissors, BarChart3, ChevronRight, Users } from 'lucide-react';
 import { ReportFilterOptions, financialYearOptions, resolveReportPeriod, toCsv } from '@yorbalance/shared';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../i18n';
@@ -13,8 +13,9 @@ import { PurchaseLedgerTable } from '../components/reports/PurchaseLedgerTable';
 import { SalesLedgerTable } from '../components/reports/SalesLedgerTable';
 import { JobWorkLedgerTable } from '../components/reports/JobWorkLedgerTable';
 import { GSTDashboardView } from '../components/reports/GSTDashboardView';
+import { PartnerLedgerTable } from '../components/reports/PartnerLedgerTable';
 
-type Tab = 'overview' | 'purchase' | 'sales' | 'job' | 'gst';
+type Tab = 'overview' | 'purchase' | 'sales' | 'job' | 'gst' | 'partners';
 const FILTER_KEY = 'yorledger_report_filters';
 
 /** §11 Reports & GST analytics: four report sheets, common filters, CSV export and print. */
@@ -42,19 +43,22 @@ export const AnalyticsPage: React.FC = () => {
   const { data: sales, error: salesErr } = useLive(() => api.getSalesLedger(filters), [key]);
   const { data: job, error: jobErr } = useLive(() => api.getJobWorkLedger(filters), [key]);
   const { data: gst, error: gstErr } = useLive(() => api.getGSTDashboard(filters), [key]);
+  const { data: partnerReport, error: partnerErr } = useLive(() => api.getPartnerReport(filters), [key]);
   const activeError =
     tab === 'purchase' ? purchaseErr :
     tab === 'sales' ? salesErr :
     tab === 'job' ? jobErr :
     tab === 'gst' ? gstErr :
+    tab === 'partners' ? partnerErr :
     (gstErr || purchaseErr || salesErr || jobErr);
 
   const tabs: { id: Tab; label: string; icon: typeof ShoppingBag; desc: string; count?: string }[] = useMemo(() => [
     { id: 'purchase', label: t('rep_purchase'), icon: ShoppingBag, desc: t('rep_purchase_desc'), count: purchase ? t('bills_n', { n: purchase.report.items.length }) : '' },
     { id: 'sales', label: t('rep_sales'), icon: TrendingUp, desc: t('rep_sales_desc'), count: sales ? t('bills_n', { n: sales.report.items.length }) : '' },
     { id: 'job', label: t('rep_job'), icon: Scissors, desc: t('rep_job_desc'), count: job ? t('artisans_n', { n: job.report.artisan_summaries.length }) : '' },
+    { id: 'partners', label: 'Partner Transactions', icon: Users, desc: 'Money received and paid per shop partner', count: partnerReport ? `${partnerReport.totals.tx_count} txns` : '' },
     { id: 'gst', label: t('rep_gst'), icon: BarChart3, desc: t('rep_gst_desc') }
-  ], [t, purchase, sales, job]);
+  ], [t, purchase, sales, job, partnerReport]);
 
   // CSV of exactly what this report shows (same numbers, same period), with shop identity.
   const periodText = filters.allTime ? 'All time' : `${period.label} (${fmtDate(period.from)} → ${fmtDate(period.to)})`;
@@ -181,6 +185,7 @@ export const AnalyticsPage: React.FC = () => {
         {tab === 'purchase' && <PurchaseLedgerTable report={(purchase?.report ?? null) as any} loading={!purchase && !purchaseErr} />}
         {tab === 'sales' && <SalesLedgerTable report={(sales?.report ?? null) as any} loading={!sales && !salesErr} />}
         {tab === 'job' && <JobWorkLedgerTable report={(job?.report ?? null) as any} loading={!job && !jobErr} />}
+        {tab === 'partners' && <PartnerLedgerTable report={partnerReport ?? null} loading={!partnerReport && !partnerErr} initialPartnerId={params.get('partner')} />}
         {tab === 'gst' && <GSTDashboardView data={(gst?.gst_data ?? null) as any} disclaimer={gst?.disclaimer} loading={!gst && !gstErr} />}
       </div>
     </div>

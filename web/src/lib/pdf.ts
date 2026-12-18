@@ -17,7 +17,8 @@ import {
   type Transaction
 } from '@yorbalance/shared';
 import { cache } from './data/cache';
-import { isAndroidApp, shareFile } from './platform';
+import { isAndroidApp, shareFile, ShareFileOutcome } from './platform';
+import { billMessage, openWhatsApp } from './whatsapp';
 import { openPdf, type PdfFallbackState } from './openPdf';
 import { api, getPublicAppOrigin } from './api';
 import { formatDate } from '../i18n';
@@ -597,10 +598,45 @@ function drawBill(
   doc.text(footerLine, L, 290);
 }
 
-export async function shareBillPdf(shop: Shop, bill: Transaction) {
-  const blob = await buildBillPdf(shop, bill);
+export function billPdfFilename(bill: Transaction): string {
+  const rawNo = bill.invoice_prefix ? `${bill.invoice_prefix}${bill.invoice_number}` : bill.invoice_number;
+  const cleanNo = rawNo.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || bill.invoice_number;
+  if (bill.invoice_prefix) return `${cleanNo}.pdf`;
   const kind = bill.type === 'SALE' ? 'Invoice' : bill.type === 'PURCHASE' ? 'Purchase' : 'JobWork';
-  await shareFile(blob, `${kind}-${bill.invoice_number}-${bill.party_name.replace(/[^A-Za-z0-9]+/g, '_')}.pdf`, `${kind} ${bill.invoice_number}`);
+  return `${kind}-${cleanNo}.pdf`;
+}
+
+export async function shareBillPdf(
+  shop: Shop,
+  bill: Transaction,
+  text?: string
+): Promise<{ outcome: ShareFileOutcome; filename: string }> {
+  const rawBlob = await buildBillPdf(shop, bill);
+  const blob = rawBlob.type === 'application/pdf' ? rawBlob : new Blob([rawBlob], { type: 'application/pdf' });
+  const filename = billPdfFilename(bill);
+  const kind = bill.type === 'SALE' ? 'Invoice' : bill.type === 'PURCHASE' ? 'Purchase' : 'Job Work';
+  const msg = text ?? billMessage(shop.name, bill);
+  const outcome = await shareFile(blob, filename, `${kind} ${bill.invoice_number}`, msg);
+  return { outcome, filename };
+}
+
+export async function shareBillOnWhatsApp(
+  shop: Shop,
+  bill: Transaction,
+  phone?: string | null
+): Promise<{ outcome: 'shared' | 'fallback_downloaded' | 'cancelled'; filename: string; message: string }> {
+  const message = billMessage(shop.name, bill);
+  const { outcome, filename } = await shareBillPdf(shop, bill, message);
+  if (outcome === 'shared') {
+    return { outcome: 'shared', filename, message };
+  }
+  if (outcome === 'cancelled') {
+    return { outcome: 'cancelled', filename, message };
+  }
+  // File sharing unsupported (e.g. desktop): PDF is downloaded; copy message and open WhatsApp for manual attachment.
+  await navigator.clipboard?.writeText(message).catch(() => {});
+  openWhatsApp(phone, message);
+  return { outcome: 'fallback_downloaded', filename, message };
 }
 
 /** Open the bill PDF for viewing (§8.3: after saving, open the generated bill). */
@@ -614,7 +650,7 @@ export async function openBillPdf(
   }
 ) {
   const kind = bill.type === 'SALE' ? 'Invoice' : bill.type === 'PURCHASE' ? 'Purchase' : 'JobWork';
-  const filename = `${kind}-${bill.invoice_number}-${bill.party_name.replace(/[^A-Za-z0-9]+/g, '_')}.pdf`;
+  const filename = billPdfFilename(bill);
   await openPdf({
     getBlob: () => buildBillPdf(shop, bill),
     filename,

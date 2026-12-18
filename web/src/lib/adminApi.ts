@@ -22,7 +22,9 @@ import {
   AdminBackupStatus,
   AdminDataQualityReport,
   AdminFeedbackItem,
+  FeedbackStatus,
   AdminHealthSnapshot,
+  ServiceStatusLevel,
   AdminOverviewData,
   AdminRole,
   AdminSettingsConfig,
@@ -35,6 +37,7 @@ import {
   validateGSTIN
 } from '@yorbalance/shared';
 import { auth, db, functions } from './firebase';
+import { addFeedbackReply, mapFeedbackDoc } from './feedback';
 import { todayIST, toIso } from './data/util';
 import { resolveAdminRole } from './adminAccess';
 
@@ -368,10 +371,13 @@ export const adminApi = {
       decided_at: serverTimestamp()
     });
     if (d.owner_uid) {
-      batch.set(doc(collection(db, 'users', d.owner_uid, 'notifications')), {
+      const notifId = `shop_${payload.shopId}_${payload.decision}`;
+      batch.set(doc(db, 'users', d.owner_uid, 'notifications', notifId), {
         kind: `SHOP_${payload.decision}`,
+        event_key: notifId,
         payload: { shop_id: payload.shopId, shop_name: d.name, reason: payload.reason?.trim() || null },
         read_at: null,
+        dismissed_at: null,
         created_at: serverTimestamp()
       });
     }
@@ -452,30 +458,119 @@ export const adminApi = {
     if (USE_CLOUD_FUNCTIONS) return fn<void, AdminHealthSnapshot>('adminRunHealthCheck')();
     await getAdminActor();
     const nowIso = new Date().toISOString();
+
+    // 1. Website / Hosting probe (real fetch of version.json on http/https)
+    let webStatus: AdminHealthSnapshot['services'][number]['status'] = 'UNKNOWN';
+    let webLatency: number | null = null;
+    let webMsg = 'Not applicable (local/native shell)';
+    if (typeof window !== 'undefined' && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
+      const wt0 = Date.now();
+      try {
+        const res = await fetch(`./version.json?_hc=${Date.now()}`, { cache: 'no-store' });
+        webLatency = Date.now() - wt0;
+        webStatus = res.ok ? (webLatency > 1500 ? 'DEGRADED' : 'OK') : 'DEGRADED';
+        webMsg = res.ok ? 'Reachable' : `HTTP ${res.status}`;
+      } catch {
+        webStatus = 'DOWN';
+        webMsg = 'Unreachable';
+      }
+    }
+
+    // 2. Firebase Auth probe (real getIdToken latency)
+    let authStatus: AdminHealthSnapshot['services'][number]['status'] = 'UNKNOWN';
+    let authLatency: number | null = null;
+    let authMsg = 'No active user';
+    if (auth.currentUser) {
+      const at0 = Date.now();
+      try {
+        await auth.currentUser.getIdToken(false);
+        authLatency = Date.now() - at0;
+        authStatus = authLatency > 1500 ? 'DEGRADED' : 'OK';
+        authMsg = 'Token verified';
+      } catch {
+        authStatus = 'DOWN';
+        authMsg = 'Token refresh failed';
+      }
+    }
+
+    // 3. Firestore probe (real read latency)
+    let dbStatus: AdminHealthSnapshot['services'][number]['status'] = 'OK';
+    let dbLatency: number | null = null;
+    let dbMsg: string | null = null;
     const t0 = Date.now();
-    await getDoc(doc(db, 'systemConfig', 'announcements'));
-    const dbLatency = Date.now() - t0;
+    try {
+      await getDoc(doc(db, 'systemConfig', 'announcements'));
+      dbLatency = Date.now() - t0;
+      dbStatus = dbLatency > 1500 ? 'DEGRADED' : 'OK';
+    } catch (e: any) {
+      dbStatus = 'DOWN';
+      dbMsg = e?.message ?? 'Firestore read failed';
+    }
 
     const services: AdminHealthSnapshot['services'] = [
-      { key: 'website', label: 'Website (Hosting)', status: 'OK', latency_ms: 25, message: 'Active', last_checked: nowIso },
-      { key: 'login', label: 'Login (Firebase Auth)', status: 'OK', latency_ms: 35, message: 'Active', last_checked: nowIso },
-      { key: 'database', label: 'Database (Firestore)', status: dbLatency > 1500 ? 'DEGRADED' : 'OK', latency_ms: dbLatency, message: null, last_checked: nowIso },
-      { key: 'functions', label: 'Cloud Functions', status: 'DEGRADED', latency_ms: null, message: 'Spark plan (client-mode active)', last_checked: nowIso },
-      { key: 'storage', label: 'Storage', status: 'OK', latency_ms: 30, message: 'Active', last_checked: nowIso },
-      { key: 'backup', label: 'Last backup', status: 'OK', latency_ms: null, message: 'Spark offline-first cache', last_checked: nowIso }
+      { key: 'website', label: 'Website (Hosting)', status: webStatus, latency_ms: webLatency, message: webMsg, last_checked: nowIso },
+      { key: 'login', label: 'Login (Firebase Auth)', status: authStatus, latency_ms: authLatency, message: authMsg, last_checked: nowIso },
+      { key: 'database', label: 'Database (Firestore)', status: dbStatus, latency_ms: dbLatency, message: dbMsg, last_checked: nowIso },
+      { key: 'functions', label: 'Cloud Functions', status: 'UNKNOWN', latency_ms: null, message: 'Not configured (Spark client-mode)', last_checked: nowIso },
+      { key: 'storage', label: 'Storage', status: 'UNKNOWN', latency_ms: null, message: 'Not probed in client-mode', last_checked: nowIso },
+      { key: 'backup', label: 'Backup & Cache', status: 'UNKNOWN', latency_ms: null, message: 'Client-side snapshot exports', last_checked: nowIso }
     ];
+
+    // Real 24h error / failed-login counts from Firestore
+    const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    let errorCount24h = 0;
+    let failedLogins24h = 0;
+    const recentErrors: AdminHealthSnapshot['recent_errors'] = [];
+    try {
+      const errSnap = await getDocs(query(collection(db, 'systemErrors'), limit(50)));
+      for (const d of errSnap.docs) {
+        const data = d.data();
+        const at = toIso(data.created_at) ?? String(data.at ?? '');
+        if (!at || at >= cutoffIso) {
+          errorCount24h++;
+          if (recentErrors.length < 10) {
+            const ts = at || nowIso;
+            recentErrors.push({
+              id: d.id,
+              message: String(data.message ?? 'Error'),
+              count: Number(data.count ?? 1),
+              first_seen: ts,
+              last_seen: ts,
+              shops_affected: Number(data.shops_affected ?? 1)
+            });
+          }
+        }
+      }
+    } catch { /* collection may not exist */ }
+    try {
+      const riskSnap = await getDocs(query(collection(db, 'riskEvents'), limit(50)));
+      for (const d of riskSnap.docs) {
+        const data = d.data();
+        const at = toIso(data.created_at) ?? '';
+        if (String(data.kind ?? '').includes('LOGIN') && (!at || at >= cutoffIso)) {
+          failedLogins24h++;
+        }
+      }
+    } catch { /* collection may not exist */ }
+
+    const overall: ServiceStatusLevel =
+      dbStatus === 'DOWN' || authStatus === 'DOWN' || webStatus === 'DOWN'
+        ? 'DOWN'
+        : dbStatus === 'DEGRADED' || authStatus === 'DEGRADED' || webStatus === 'DEGRADED'
+          ? 'DEGRADED'
+          : 'OK';
 
     const prev = await adminApi.getHealth();
     const today = todayIST();
     const snapshot: AdminHealthSnapshot = {
-      overall: 'OK',
+      overall,
       last_checked: nowIso,
       services,
-      error_rate_24h: 0,
-      failed_logins_24h: 0,
-      recent_errors: [],
-      history_24h: [...(prev?.history_24h ?? []).slice(-95), { timestamp: nowIso, overall: 'OK', latency_ms: dbLatency }],
-      history_7d: prev?.history_7d?.length ? prev.history_7d : [{ date: today, uptime_pct: 100, incidents: 0 }]
+      error_rate_24h: errorCount24h,
+      failed_logins_24h: failedLogins24h,
+      recent_errors: recentErrors,
+      history_24h: [...(prev?.history_24h ?? []).slice(-95), { timestamp: nowIso, overall, latency_ms: dbLatency ?? 0 }],
+      history_7d: prev?.history_7d?.length ? prev.history_7d : [{ date: today, uptime_pct: overall === 'DOWN' ? 99 : 100, incidents: overall === 'OK' ? 0 : 1 }]
     };
 
     try {
@@ -636,34 +731,69 @@ export const adminApi = {
   },
 
   listFeedback: async (): Promise<AdminFeedbackItem[]> => {
-    const snap = await getDocs(query(collection(db, 'feedback'), orderBy('created_at', 'desc'), limit(100)));
-    return snap.docs.map(d => {
-      const x = d.data();
-      return {
-        id: d.id,
-        uid: String(x.uid ?? ''),
-        shop_id: x.shop_id ?? null,
-        shop_name: x.shop_name ?? null,
-        email: String(x.email ?? ''),
-        subject: String(x.subject ?? ''),
-        message: String(x.message ?? ''),
-        status: (x.status ?? 'NEW') as AdminFeedbackItem['status'],
-        created_at: toIso(x.created_at) ?? '',
-        updated_at: toIso(x.updated_at) ?? undefined
-      };
-    });
+    const snap = await getDocs(query(collection(db, 'feedback'), orderBy('created_at', 'desc'), limit(200)));
+    return snap.docs.map(d => mapFeedbackDoc(d.id, d.data()));
   },
 
-  updateFeedbackStatus: async (payload: { id: string; status: 'NEW' | 'IN_PROGRESS' | 'DONE' }) => {
+  updateFeedbackStatus: async (payload: {
+    id: string;
+    status: FeedbackStatus;
+    assigned_admin?: string | null;
+    admin_response?: string | null;
+    owner_uid?: string | null;
+    shop_id?: string | null;
+    shop_name?: string | null;
+  }) => {
     if (USE_CLOUD_FUNCTIONS) return fn<typeof payload, { ok: boolean }>('adminUpdateFeedbackStatus')(payload);
     const actor = await getAdminActor();
     if (actor.role === 'viewer') throw new Error('Viewer role cannot update feedback');
-    await updateDoc(doc(db, 'feedback', payload.id), {
+
+    const patch: Record<string, unknown> = {
       status: payload.status,
-      updated_by: actor.email,
+      updated_by: actor.email || actor.uid,
       updated_at: serverTimestamp()
+    };
+    if (payload.assigned_admin !== undefined) patch.assigned_admin = payload.assigned_admin;
+    if (payload.admin_response !== undefined) patch.admin_response = payload.admin_response;
+    if (payload.status === 'RESOLVED' || payload.status === 'CLOSED') {
+      patch.resolved_at = serverTimestamp();
+    } else if (payload.status === 'SUBMITTED' || payload.status === 'UNDER_REVIEW' || payload.status === 'IN_PROGRESS') {
+      patch.resolved_at = null;
+    }
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'feedback', payload.id), patch);
+
+    if (payload.owner_uid) {
+      const notifId = `fb_${payload.id}_${payload.status}`;
+      batch.set(doc(db, 'users', payload.owner_uid, 'notifications', notifId), {
+        kind: 'FEEDBACK_UPDATED',
+        event_key: notifId,
+        payload: {
+          feedback_id: payload.id,
+          status: payload.status,
+          shop_id: payload.shop_id ?? null,
+          shop_name: payload.shop_name ?? null,
+          reason: payload.admin_response?.trim() || `Feedback status updated to ${payload.status.replace(/_/g, ' ')}`
+        },
+        read_at: null,
+        dismissed_at: null,
+        created_at: serverTimestamp()
+      });
+    }
+    await batch.commit();
+
+    if (payload.admin_response && payload.admin_response.trim()) {
+      await addFeedbackReply(payload.id, payload.admin_response.trim(), 'ADMIN');
+    }
+
+    await logAudit({
+      action: 'FEEDBACK_UPDATED',
+      targetShopId: payload.shop_id ?? null,
+      targetShopName: payload.shop_name ?? null,
+      reason: `Feedback ${payload.id} -> ${payload.status}`,
+      meta: { feedback_id: payload.id, assigned_admin: payload.assigned_admin ?? null }
     });
-    await logAudit({ action: 'FEEDBACK_STATUS_UPDATED', reason: `Feedback ${payload.id} -> ${payload.status}` });
     return { ok: true };
   },
 

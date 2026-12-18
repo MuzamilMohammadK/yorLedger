@@ -1,9 +1,10 @@
 // Free one-tap WhatsApp sharing (no paid API): opens WhatsApp with the party's
 // number and a ready message. The shop owner taps Send.
-import { formatPaiseToINR, Transaction } from '@yorbalance/shared';
+import { formatPaiseToINR, normalizePhone, Transaction } from '@yorbalance/shared';
 
-export function waLink(phone: string, text: string): string {
-  const digits = phone.replace(/\D/g, '').slice(-10);
+export function waLink(phone: string | null | undefined, text: string): string {
+  const digits = phone ? normalizePhone(phone) : null;
+  if (!digits) return `https://wa.me/?text=${encodeURIComponent(text)}`;
   return `https://wa.me/91${digits}?text=${encodeURIComponent(text)}`;
 }
 
@@ -34,6 +35,6 @@ export function reminderMessage(shopName: string, partyName: string, tx: Transac
   ].join('\n');
 }
 
-export function openWhatsApp(phone: string, text: string) {
+export function openWhatsApp(phone: string | null | undefined, text: string) {
   window.open(waLink(phone, text), '_blank', 'noopener');
 }

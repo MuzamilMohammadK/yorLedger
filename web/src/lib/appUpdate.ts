@@ -1,34 +1,60 @@
-// PWA / App Update manager using vite-plugin-pwa (registerType: 'prompt').
+// PWA / App Update manager using vite-plugin-pwa (registerType: 'prompt') + remote version.json manifest.
 // Never reloads silently while the user is editing; checks at startup and every hour.
+import {
+  UpdateAvailabilityStatus,
+  VersionManifest,
+  evaluateUpdateStatus,
+  validateVersionManifest
+} from '@yorbalance/shared';
 
-export interface ChangelogEntry {
-  version: string;
-  date: string;
-  changes: string[];
-}
+export type { ReleaseEntry, VersionManifest } from '@yorbalance/shared';
 
-export interface VersionInfo {
-  version: string;
-  buildDate: string;
-  changelog: ChangelogEntry[];
-}
+export const INSTALLED_VERSION: string =
+  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.4';
+export const INSTALLED_BUILD_DATE: string =
+  typeof __APP_BUILD_DATE__ !== 'undefined' ? __APP_BUILD_DATE__ : '';
+export const INSTALLED_BUILD_ID: string =
+  typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : '';
+export const INSTALLED_CHANNEL: string =
+  typeof __APP_CHANNEL__ !== 'undefined' ? __APP_CHANNEL__ : 'production';
 
 export interface AppUpdateState {
-  status: 'up_to_date' | 'update_available' | 'checking' | 'offline';
+  status: UpdateAvailabilityStatus;
+  installedVersion: string;
+  installedBuildDate: string;
+  installedBuildId: string;
+  installedChannel: string;
+  latestVersion: string | null;
+  remoteManifest: VersionManifest | null;
   waitingWorker: boolean;
   bannerDismissed: boolean;
+  canApplyInBrowser: boolean;
   online: boolean;
+  lastCheckedAt: string | null;
   error?: string | null;
 }
 
 type Listener = (s: AppUpdateState) => void;
 
+function isWebHostedRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.location.protocol === 'http:' || window.location.protocol === 'https:';
+}
+
 const listeners = new Set<Listener>();
 let state: AppUpdateState = {
   status: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'up_to_date',
+  installedVersion: INSTALLED_VERSION,
+  installedBuildDate: INSTALLED_BUILD_DATE,
+  installedBuildId: INSTALLED_BUILD_ID,
+  installedChannel: INSTALLED_CHANNEL,
+  latestVersion: null,
+  remoteManifest: null,
   waitingWorker: false,
   bannerDismissed: false,
+  canApplyInBrowser: isWebHostedRuntime(),
   online: typeof navigator !== 'undefined' ? navigator.onLine : true,
+  lastCheckedAt: null,
   error: null
 };
 
@@ -58,9 +84,74 @@ export function dismissUpdateBanner() {
 }
 
 export function hasUnsavedWork(): boolean {
-  // Detect open bill form or unsaved dialog
   if (typeof document === 'undefined') return false;
-  return Boolean(document.querySelector('[data-unsaved-bill="true"], [data-jw-dialog], .jw-dialog'));
+  return Boolean(document.querySelector('[data-unsaved-bill="true"], [data-unsaved-form="true"], [data-jw-dialog], .jw-dialog'));
+}
+
+export async function fetchLatestVersionManifest(): Promise<VersionManifest> {
+  const res = await fetch(`./version.json?_t=${Date.now()}`, { cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error(`Could not fetch release metadata (HTTP ${res.status})`);
+  }
+  const raw = await res.json();
+  const parsed = validateVersionManifest(raw);
+  if (!parsed) {
+    throw new Error('Invalid release metadata format');
+  }
+  return parsed;
+}
+
+export async function checkForAppUpdates(): Promise<AppUpdateState> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    emit({
+      online: false,
+      status: 'offline',
+      error: 'You are offline. Connect to the internet to check for updates.'
+    });
+    return state;
+  }
+
+  emit({ status: 'checking', error: null });
+  let waiting = state.waitingWorker;
+
+  try {
+    if (swReg) {
+      await swReg.update();
+      if (swReg.waiting) waiting = true;
+    }
+  } catch {
+    // Continue to remote version.json check even if SW update call fails
+  }
+
+  try {
+    const manifest = await fetchLatestVersionManifest();
+    const nextStatus = evaluateUpdateStatus(INSTALLED_VERSION, manifest, {
+      offline: false,
+      waitingWorker: waiting
+    });
+    const prevLatest = state.latestVersion;
+    const isNewerDiscovery =
+      (nextStatus === 'update_available' || nextStatus === 'update_required') &&
+      prevLatest !== manifest.version;
+
+    emit({
+      status: nextStatus,
+      latestVersion: manifest.version,
+      remoteManifest: manifest,
+      waitingWorker: waiting,
+      bannerDismissed: isNewerDiscovery ? false : state.bannerDismissed,
+      lastCheckedAt: new Date().toISOString(),
+      error: null
+    });
+  } catch (e: any) {
+    emit({
+      status: waiting ? 'update_available' : 'error',
+      waitingWorker: waiting,
+      lastCheckedAt: new Date().toISOString(),
+      error: e?.message ?? 'Could not check for updates'
+    });
+  }
+  return state;
 }
 
 export async function initAppUpdater() {
@@ -68,7 +159,8 @@ export async function initAppUpdater() {
   initialized = true;
 
   window.addEventListener('online', () => {
-    emit({ online: true, status: state.waitingWorker ? 'update_available' : 'up_to_date' });
+    emit({ online: true });
+    checkForAppUpdates().catch(() => {});
   });
   window.addEventListener('offline', () => {
     emit({ online: false, status: 'offline' });
@@ -90,9 +182,8 @@ export async function initAppUpdater() {
           if (r.waiting) {
             emit({ waitingWorker: true, status: 'update_available', bannerDismissed: false });
           }
-          // Check every 1 hour in background
           window.setInterval(() => {
-            if (navigator.onLine) r.update().catch(() => {});
+            if (navigator.onLine) checkForAppUpdates().catch(() => {});
           }, 60 * 60 * 1000);
         }
       }
@@ -100,47 +191,31 @@ export async function initAppUpdater() {
   } catch {
     // SW disabled in dev or unsupported environment
   }
-}
 
-export async function checkForAppUpdates(): Promise<AppUpdateState> {
-  if (!navigator.onLine) {
-    emit({ online: false, status: 'offline', error: 'You are offline. Connect to the internet to check for updates.' });
-    return state;
+  // Initial non-blocking version check at startup
+  if (navigator.onLine) {
+    checkForAppUpdates().catch(() => {});
   }
-  emit({ status: 'checking', error: null });
-  try {
-    if (swReg) {
-      await swReg.update();
-      if (swReg.waiting) {
-        emit({ waitingWorker: true, status: 'update_available', bannerDismissed: false });
-        return state;
-      }
-    }
-    emit({ status: state.waitingWorker ? 'update_available' : 'up_to_date' });
-  } catch (e: any) {
-    emit({ status: 'up_to_date', error: e?.message ?? 'Could not check for updates' });
-  }
-  return state;
 }
 
 export async function applyAppUpdate(confirmUnsaved?: () => boolean): Promise<boolean> {
   if (hasUnsavedWork()) {
     const ok = confirmUnsaved
       ? confirmUnsaved()
-      : window.confirm('You have an open bill form. Unsaved changes may be lost. Update and reload now?');
+      : window.confirm('You have unsaved changes. Update and reload now?');
     if (!ok) return false;
   }
-  if (updateSwFn) {
+  if (updateSwFn && state.waitingWorker) {
     await updateSwFn(true);
     return true;
   }
-  window.location.reload();
+  await clearAppCacheAndReload();
   return true;
 }
 
 /**
- * Clears Cache Storage caches and re-registers SW while preserving Firebase Auth IndexedDB
- * and localStorage offline drafts.
+ * Clears Cache Storage caches and activates any waiting SW while preserving
+ * Firebase Auth IndexedDB and localStorage offline drafts.
  */
 export async function clearAppCacheAndReload() {
   if ('caches' in window) {
@@ -149,22 +224,12 @@ export async function clearAppCacheAndReload() {
   }
   if ('serviceWorker' in navigator) {
     const regs = await navigator.serviceWorker.getRegistrations();
-    await Promise.all(regs.map(r => r.update().catch(() => {})));
+    for (const r of regs) {
+      await r.update().catch(() => {});
+      if (r.waiting) {
+        r.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+    }
   }
   window.location.reload();
-}
-
-export async function fetchVersionInfo(): Promise<VersionInfo> {
-  const fallback: VersionInfo = {
-    version: '1.5.0',
-    buildDate: '2026-11-27',
-    changelog: []
-  };
-  try {
-    const r = await fetch('./version.json', { cache: 'no-store' });
-    if (!r.ok) return fallback;
-    return (await r.json()) as VersionInfo;
-  } catch {
-    return fallback;
-  }
 }

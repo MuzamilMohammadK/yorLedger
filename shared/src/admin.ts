@@ -103,7 +103,7 @@ export interface AdminAuditRecord {
   created_at: string;
 }
 
-export type ServiceStatusLevel = 'OK' | 'DEGRADED' | 'DOWN';
+export type ServiceStatusLevel = 'OK' | 'DEGRADED' | 'DOWN' | 'UNKNOWN';
 
 export interface AdminHealthService {
   key: 'website' | 'login' | 'database' | 'functions' | 'storage' | 'backup';
@@ -194,17 +194,67 @@ export interface AdminAnnouncementConfig {
   maintenance_message: string;
 }
 
+export type FeedbackCategory =
+  | 'BUG_REPORT'
+  | 'FEATURE_REQUEST'
+  | 'UI_UX'
+  | 'PERFORMANCE'
+  | 'BILLING'
+  | 'PAYMENT'
+  | 'GENERAL';
+
+export type FeedbackPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export type FeedbackStatus =
+  | 'SUBMITTED'
+  | 'UNDER_REVIEW'
+  | 'IN_PROGRESS'
+  | 'AWAITING_USER'
+  | 'RESOLVED'
+  | 'CLOSED'
+  | 'REJECTED'
+  | 'NEW'
+  | 'DONE';
+
+export interface FeedbackReply {
+  id: string;
+  author_uid: string;
+  author_email: string;
+  author_role: 'OWNER' | 'ADMIN';
+  message: string;
+  created_at: string;
+}
+
+export interface FeedbackInternalNote {
+  id: string;
+  author_uid: string;
+  author_email: string;
+  note: string;
+  created_at: string;
+}
+
 export interface AdminFeedbackItem {
   id: string;
   uid: string;
+  user_email?: string;
   shop_id?: string | null;
   shop_name?: string | null;
   email: string;
+  category: FeedbackCategory | string;
   subject: string;
   message: string;
-  status: 'NEW' | 'IN_PROGRESS' | 'DONE';
+  description?: string;
+  priority: FeedbackPriority;
+  status: FeedbackStatus;
+  app_version?: string;
+  platform?: 'Web' | 'Android' | 'Windows' | string;
+  assigned_admin?: string | null;
+  admin_response?: string | null;
+  attachment_data_url?: string | null;
+  attachment_name?: string | null;
   created_at: string;
   updated_at?: string;
+  resolved_at?: string | null;
 }
 
 export interface AdminSettingsConfig {

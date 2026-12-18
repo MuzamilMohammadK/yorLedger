@@ -1,14 +1,17 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Trash2, ShoppingBag, Truck, Scissors, Loader2, CheckCircle2, ChevronDown, ChevronUp, MessageCircle, AlertTriangle, Search, UserPlus, Camera, FileText, Share2, X } from 'lucide-react';
-import { BillKind, Party, Transaction, computeTax, formatPaiseToINR, getStateByCode, normalizeInvoice } from '@yorbalance/shared';
+import { Plus, Trash2, ShoppingBag, Truck, Scissors, Loader2, CheckCircle2, ChevronDown, ChevronUp, MessageCircle, AlertTriangle, Search, UserPlus, Camera, FileText, Share2, X, Banknote, Landmark, Receipt } from 'lucide-react';
+import {
+  BillKind, InitialPaymentDetails, InitialPaymentStatus, Party, Transaction,
+  computeInitialPaymentSummary, computeTax, formatPaiseToINR, getStateByCode, normalizeInvoice, validateInitialPayment
+} from '@yorbalance/shared';
 import { api, ApiError } from '../../lib/api';
+import { useLive } from '../../lib/useLiveData';
 import { cache } from '../../lib/data/cache';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n';
 import { todayIST } from '../../lib/data/util';
-import { billMessage, openWhatsApp } from '../../lib/whatsapp';
-import { billPdfUrl, openBillPdf, shareBillPdf } from '../../lib/pdf';
+import { billPdfUrl, openBillPdf, shareBillOnWhatsApp, shareBillPdf } from '../../lib/pdf';
 import { PartyCombobox } from './PartyCombobox';
 
 /** Validate an HSN code: digits only, 4–8 characters. Returns error string or null. */
@@ -250,6 +253,8 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
   const [nextFree, setNextFree] = useState<number | null>(null);
   const [saved, setSaved] = useState<Transaction | null>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [sharingAction, setSharingAction] = useState<'pdf' | 'share' | 'whatsapp' | null>(null);
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
   const [linkWarning, setLinkWarning] = useState(false);
   const [invoicePrefix, setInvoicePrefix] = useState('');
   const [stockWarnings, setStockWarnings] = useState<Record<number, string>>({});
@@ -263,6 +268,22 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
   const checkTimer = useRef<number | undefined>(undefined);
   const billNoRef = useRef<HTMLInputElement>(null);
   const [jobSuggestIdx, setJobSuggestIdx] = useState<number>(-1);
+  const [jwPayStatus, setJwPayStatus] = useState<InitialPaymentStatus>('UNPAID');
+  const [jwPayMode, setJwPayMode] = useState<'CASH' | 'CHEQUE' | 'NEFT'>('CASH');
+  const [jwPayAmount, setJwPayAmount] = useState('');
+  const [jwPayDate, setJwPayDate] = useState(todayIST());
+  const [jwPartnerId, setJwPartnerId] = useState('');
+  const [jwChequeNo, setJwChequeNo] = useState('');
+  const [jwUtrNo, setJwUtrNo] = useState('');
+  const { data: activePartners } = useLive(() => api.getShopPartners(false), []);
+  const seededJwPartnersRef = useRef(false);
+
+  useEffect(() => {
+    if (kind === 'JOB_WORK' && activePartners && activePartners.length === 0 && !seededJwPartnersRef.current) {
+      seededJwPartnersRef.current = true;
+      api.ensureDefaultShopPartners().catch(() => {});
+    }
+  }, [kind, activePartners]);
   const uid = useId();
 
   // Load Settings and finished saree catalog
@@ -450,10 +471,13 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
   };
 
   const reset = () => {
-    setSaved(null); setPdfUrl(null); setItems([emptyItem()]); setInvoiceNo(''); setNotes(''); setRemindOn('');
+    setSaved(null); setPdfUrl(null); setSharingAction(null); setShareNotice(null);
+    setItems([emptyItem()]); setInvoiceNo(''); setNotes(''); setRemindOn('');
     setCustomerName(''); setCustomerPhone(''); setShowCustomerSuggestions(false);
     setTaxOverride(''); setErrors({}); setFormError(null); setBillDate(todayIST());
     setOpenCatalogRow(null); setDismissedHsnPrompt({});
+    setJwPayStatus('UNPAID'); setJwPayMode('CASH'); setJwPayAmount('');
+    setJwPayDate(todayIST()); setJwPartnerId(''); setJwChequeNo(''); setJwUtrNo('');
     if (kind === 'SALE') api.nextSaleInvoiceNo().then(n => setInvoiceNo(String(n))).catch(() => undefined);
   };
 
@@ -472,7 +496,51 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
     }
   };
 
+  const buildInitialPayment = (grandTotal: number): InitialPaymentDetails => {
+    if (jwPayStatus === 'UNPAID') return { status: 'UNPAID' };
+    const amountPaise = jwPayStatus === 'FULLY_PAID' ? grandTotal : (toPaise(jwPayAmount) ?? -1);
+    const partner = (activePartners ?? []).find(p => p.id === jwPartnerId) ?? null;
+    if (jwPayMode === 'CASH') {
+      return {
+        status: jwPayStatus,
+        mode: 'CASH',
+        amount: amountPaise,
+        paid_on: jwPayDate,
+        collected_by: partner?.name ?? '',
+        partner_id: partner?.id ?? null,
+        partner_name_snapshot: partner?.name ?? null,
+        payment_direction: 'OUT',
+        notes: notes.trim() || null
+      };
+    }
+    if (jwPayMode === 'CHEQUE') {
+      return {
+        status: jwPayStatus,
+        mode: 'CHEQUE',
+        amount: amountPaise,
+        cheque_no: jwChequeNo.trim() || null,
+        cheque_date: jwPayDate,
+        partner_id: partner?.id ?? null,
+        partner_name_snapshot: partner?.name ?? null,
+        payment_direction: 'OUT',
+        notes: notes.trim() || null
+      };
+    }
+    return {
+      status: jwPayStatus,
+      mode: 'NEFT',
+      amount: amountPaise,
+      utr_no: jwUtrNo.trim().toUpperCase(),
+      txn_date: jwPayDate,
+      partner_id: partner?.id ?? null,
+      partner_name_snapshot: partner?.name ?? null,
+      payment_direction: 'OUT',
+      notes: notes.trim() || null
+    };
+  };
+
   const save = async () => {
+    if (busy) return;
     const errs: Record<string, string> = {};
     if (kind === 'JOB_WORK') {
       if (!customerName.trim()) {
@@ -507,6 +575,8 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
           if (r === null || r < 0) errs[`items.${i}.rate`] = 'Rate must be ≥ 0';
         });
       }
+      const initialPaymentDraft = buildInitialPayment(preview.grandTotal);
+      Object.assign(errs, validateInitialPayment(initialPaymentDraft, preview.grandTotal));
     } else {
       const hasAny = items.some(i => i.name.trim() || i.rate.trim() || (i.hsnCode ?? '').trim());
       if (!hasAny) errs.items = t('required');
@@ -557,7 +627,8 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
         remind_on: remindOn || null,
         remind_lead_days: remindOn ? leadDays : null,
         notes: notes.trim() || null,
-        source: draft?.items?.length ? 'SCAN' : 'MANUAL'
+        source: draft?.items?.length ? 'SCAN' : 'MANUAL',
+        ...(kind === 'JOB_WORK' ? { initial_payment: buildInitialPayment(preview.grandTotal) } : {})
       });
       setSaved(res.transaction);
       onSaved?.(res.transaction);
@@ -605,6 +676,17 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
           <CheckCircle2 className="w-14 h-14 mx-auto text-emerald-600" />
           <p className="text-xl font-bold">{t('bill_saved')}</p>
           <p className="text-base text-slate-700">{saved.party_name} · #{savedBillNo} · <b>{rs(saved.grand_total_paise)}</b></p>
+          {saved.type === 'JOB_WORK' && (
+            <div className="mt-2 inline-flex flex-wrap items-center justify-center gap-2 rounded-xl bg-slate-100 border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700" data-testid="jw-saved-payment-summary">
+              <span>Paid: <b>{rs(saved.paid_paise)}</b></span>
+              <span>·</span>
+              <span>Remaining: <b>{rs(saved.pending_paise)}</b></span>
+              <span>·</span>
+              <span className={saved.pending_paise <= 0 ? 'text-emerald-700' : saved.paid_paise > 0 ? 'text-amber-700' : 'text-slate-700'}>
+                {saved.pending_paise <= 0 ? 'PAID' : saved.paid_paise > 0 ? 'PARTIALLY_PAID' : 'PENDING'}
+              </span>
+            </div>
+          )}
           {(saved.type === 'PURCHASE' || saved.type === 'SALE') && (
             <div className="mt-2 inline-flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-800">
               <span>
@@ -622,20 +704,82 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
           )}
         </div>
         {pdfUrl && <object data={pdfUrl} type="application/pdf" className="hidden md:block w-full h-96 rounded-xl border border-slate-200" aria-label="Bill PDF" />}
+        {shareNotice && (
+          <p className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900" data-testid="share-notice">
+            {shareNotice}
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-2">
-          <button onClick={() => shop && openBillPdf(shop, saved)} className="h-14 rounded-2xl bg-indigo-700 hover:bg-indigo-800 text-white text-base font-bold flex items-center justify-center gap-2 transition-colors">
-            <FileText className="w-5 h-5" /> Print / Share PDF
+          <button
+            type="button"
+            disabled={sharingAction !== null}
+            onClick={async () => {
+              if (!shop || sharingAction) return;
+              setSharingAction('pdf');
+              setShareNotice(null);
+              setFormError(null);
+              try {
+                await openBillPdf(shop, saved, { onError: m => setFormError(m) });
+              } catch (e: any) {
+                setFormError(e?.message || 'Failed to generate invoice PDF');
+              } finally {
+                setSharingAction(null);
+              }
+            }}
+            className="h-14 rounded-2xl bg-indigo-700 hover:bg-indigo-800 text-white text-base font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+          >
+            {sharingAction === 'pdf' ? <Loader2 className="w-5 h-5 animate-spin" /> : <FileText className="w-5 h-5" />}
+            {sharingAction === 'pdf' ? 'Preparing PDF…' : 'Print / Share PDF'}
           </button>
-          <button onClick={() => shop && shareBillPdf(shop, saved).catch(e => setFormError(e.message))}
-            className="h-14 rounded-2xl border-2 border-indigo-300 text-indigo-800 text-base font-bold flex items-center justify-center gap-2">
-            <Share2 className="w-5 h-5" /> {t('share')}
+          <button
+            type="button"
+            disabled={sharingAction !== null}
+            onClick={async () => {
+              if (!shop || sharingAction) return;
+              setSharingAction('share');
+              setShareNotice(null);
+              setFormError(null);
+              try {
+                const res = await shareBillPdf(shop, saved);
+                if (res.outcome === 'downloaded') {
+                  setShareNotice(`PDF downloaded (${res.filename}). Direct file sharing is unavailable in this browser; share the downloaded PDF manually.`);
+                }
+              } catch (e: any) {
+                setFormError(e?.message || 'Failed to share invoice PDF');
+              } finally {
+                setSharingAction(null);
+              }
+            }}
+            className="h-14 rounded-2xl border-2 border-indigo-300 text-indigo-800 text-base font-bold flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            {sharingAction === 'share' ? <Loader2 className="w-5 h-5 animate-spin" /> : <Share2 className="w-5 h-5" />}
+            {sharingAction === 'share' ? 'Preparing PDF…' : t('share')}
           </button>
-          {targetPhone && (
-            <button onClick={() => openWhatsApp(targetPhone, billMessage(shop?.name ?? '', saved))}
-              className="col-span-2 h-14 rounded-2xl bg-[#25D366] text-white text-base font-bold flex items-center justify-center gap-2">
-              <MessageCircle className="w-6 h-6" /> {t('share_whatsapp')}
-            </button>
-          )}
+          <button
+            type="button"
+            data-testid="send-whatsapp-pdf-btn"
+            disabled={sharingAction !== null}
+            onClick={async () => {
+              if (!shop || sharingAction) return;
+              setSharingAction('whatsapp');
+              setShareNotice(null);
+              setFormError(null);
+              try {
+                const res = await shareBillOnWhatsApp(shop, saved, targetPhone);
+                if (res.outcome === 'fallback_downloaded') {
+                  setShareNotice(`PDF downloaded (${res.filename}). WhatsApp opened with the invoice message—please attach the downloaded PDF manually.`);
+                }
+              } catch (e: any) {
+                setFormError(e?.message || 'Failed to prepare invoice PDF for WhatsApp');
+              } finally {
+                setSharingAction(null);
+              }
+            }}
+            className="col-span-2 h-14 rounded-2xl bg-[#25D366] hover:bg-[#1ebe5d] text-white text-base font-bold flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+          >
+            {sharingAction === 'whatsapp' ? <Loader2 className="w-5 h-5 animate-spin" /> : <MessageCircle className="w-6 h-6" />}
+            {sharingAction === 'whatsapp' ? 'Preparing PDF…' : t('share_whatsapp')}
+          </button>
           <button onClick={reset} data-testid="new-bill" className="h-14 rounded-2xl border-2 border-slate-300 text-base font-bold">{t('new_bill')}</button>
           {onDone && <button onClick={onDone} className="h-14 rounded-2xl border-2 border-slate-300 text-base font-bold">{t('done')}</button>}
         </div>
@@ -1319,6 +1463,217 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
           <span className="text-2xl sm:text-3xl font-bold">{rs(preview.grandTotal)}</span>
         </div>
       </div>
+
+      {kind === 'JOB_WORK' && (() => {
+        const enteredPaise = toPaise(jwPayAmount);
+        const paySummary = computeInitialPaymentSummary(jwPayStatus, preview.grandTotal, enteredPaise);
+        const statusBadge =
+          jwPayStatus === 'FULLY_PAID'
+            ? { label: 'PAID', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' }
+            : jwPayStatus === 'PARTIALLY_PAID'
+              ? { label: 'PARTIALLY_PAID', cls: 'bg-amber-100 text-amber-800 border-amber-200' }
+              : { label: 'PENDING', cls: 'bg-slate-100 text-slate-700 border-slate-200' };
+        const clearPayErrors = () => {
+          setErrors(prev => {
+            const next = { ...prev };
+            Object.keys(next).forEach(k => { if (k.startsWith('payment_')) delete next[k]; });
+            return next;
+          });
+        };
+        return (
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4 shadow-sm min-w-0" data-testid="jw-payment-details">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Payment Details</h3>
+                <p className="text-xs text-slate-500">Record initial payment or mark for later collection</p>
+              </div>
+              <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${statusBadge.cls}`} data-testid="jw-payment-status-badge">
+                {statusBadge.label}
+              </span>
+            </div>
+
+            <div>
+              <p className="text-xs font-bold text-slate-700 mb-1.5">Payment Status</p>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  { id: 'FULLY_PAID' as const, label: 'Fully Paid' },
+                  { id: 'PARTIALLY_PAID' as const, label: 'Partially Paid' },
+                  { id: 'UNPAID' as const, label: 'Unpaid / Pay Later' },
+                ]).map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`jw-pay-status-${opt.id.toLowerCase()}`}
+                    onClick={() => {
+                      setJwPayStatus(opt.id);
+                      if (opt.id === 'FULLY_PAID') {
+                        setJwPayAmount((preview.grandTotal / 100).toFixed(2).replace(/\.00$/, ''));
+                      } else if (opt.id === 'UNPAID') {
+                        setJwPayAmount('0');
+                      } else if (jwPayStatus !== 'PARTIALLY_PAID') {
+                        setJwPayAmount('');
+                      }
+                      clearPayErrors();
+                    }}
+                    className={`px-2.5 py-2.5 rounded-xl border text-xs sm:text-sm font-bold text-center transition-colors ${
+                      jwPayStatus === opt.id
+                        ? 'border-indigo-600 bg-indigo-50 text-indigo-900'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs">
+              <div>
+                <span className="text-slate-500 block">Bill Total</span>
+                <span className="text-sm font-bold text-slate-900" data-testid="jw-pay-bill-total">{rs(preview.grandTotal)}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Amount Received</span>
+                <span className="text-sm font-bold text-emerald-700" data-testid="jw-pay-received-display">{rs(paySummary.paidTotal)}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Remaining</span>
+                <span className={`text-sm font-bold ${paySummary.amountDue === 0 ? 'text-emerald-700' : 'text-amber-700'}`} data-testid="jw-pay-remaining-display">
+                  {rs(paySummary.amountDue)}
+                </span>
+              </div>
+            </div>
+
+            {jwPayStatus !== 'UNPAID' && (
+              <div className="space-y-3 pt-1">
+                {jwPayStatus === 'PARTIALLY_PAID' && (
+                  <div data-error-field={errors.payment_amount ? 'payment_amount' : undefined}>
+                    <label htmlFor={`${uid}-jw-pay-amount`} className="block text-xs font-bold text-slate-700 mb-1">
+                      Amount Received (₹) *
+                    </label>
+                    <input
+                      id={`${uid}-jw-pay-amount`}
+                      data-testid="jw-pay-amount-input"
+                      inputMode="decimal"
+                      placeholder="e.g. 30000"
+                      value={jwPayAmount}
+                      onChange={e => {
+                        setJwPayAmount(e.target.value.replace(/[^\d.]/g, ''));
+                        clearPayErrors();
+                      }}
+                      className={inputCls(!!errors.payment_amount)}
+                    />
+                    {err('payment_amount')}
+                  </div>
+                )}
+                {jwPayStatus === 'FULLY_PAID' && err('payment_amount')}
+
+                <div>
+                  <p className="text-xs font-bold text-slate-700 mb-1.5">Payment Mode</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {([
+                      { mode: 'CASH' as const, label: 'Cash', icon: Banknote },
+                      { mode: 'NEFT' as const, label: 'Bank / UPI / NEFT', icon: Landmark },
+                      { mode: 'CHEQUE' as const, label: 'Cheque', icon: Receipt },
+                    ]).map(({ mode: m, label, icon: Icon }) => (
+                      <button
+                        key={m}
+                        type="button"
+                        data-testid={`jw-pay-mode-${m.toLowerCase()}`}
+                        onClick={() => { setJwPayMode(m); clearPayErrors(); }}
+                        className={`py-2 px-2 rounded-xl border flex flex-col items-center justify-center gap-1 text-xs font-bold transition-colors ${
+                          jwPayMode === m
+                            ? 'border-indigo-600 bg-indigo-50 text-indigo-900'
+                            : 'border-slate-200 text-slate-600 hover:border-slate-300'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        <span className="leading-tight text-center">{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div data-error-field={errors.payment_paid_on || errors.payment_txn_date || errors.payment_cheque_date ? 'payment_date' : undefined}>
+                    <label htmlFor={`${uid}-jw-pay-date`} className="block text-xs font-bold text-slate-700 mb-1">
+                      Payment Date *
+                    </label>
+                    <input
+                      id={`${uid}-jw-pay-date`}
+                      data-testid="jw-pay-date-input"
+                      type="date"
+                      value={jwPayDate}
+                      max={todayIST()}
+                      onChange={e => { setJwPayDate(e.target.value); clearPayErrors(); }}
+                      className={inputCls(!!(errors.payment_paid_on || errors.payment_txn_date || errors.payment_cheque_date))}
+                    />
+                    {err('payment_paid_on') || err('payment_txn_date') || err('payment_cheque_date')}
+                  </div>
+
+                  {jwPayMode === 'CASH' && (
+                    <div data-error-field={errors.payment_collected_by ? 'payment_collected_by' : undefined}>
+                      <label htmlFor={`${uid}-jw-collected-by`} className="block text-xs font-bold text-slate-700 mb-1">
+                        Who made the payment? *
+                      </label>
+                      <select
+                        id={`${uid}-jw-collected-by`}
+                        data-testid="jw-pay-collected-by-input"
+                        value={jwPartnerId}
+                        onChange={e => { setJwPartnerId(e.target.value); clearPayErrors(); }}
+                        className={inputCls(!!errors.payment_collected_by)}
+                      >
+                        <option value="">-- Select Partner --</option>
+                        {(activePartners ?? []).map(p => (
+                          <option key={p.id} value={p.id}>{p.name}</option>
+                        ))}
+                      </select>
+                      {err('payment_collected_by')}
+                    </div>
+                  )}
+
+                  {jwPayMode === 'NEFT' && (
+                    <div data-error-field={errors.payment_utr_no ? 'payment_utr_no' : undefined}>
+                      <label htmlFor={`${uid}-jw-utr`} className="block text-xs font-bold text-slate-700 mb-1">
+                        UTR / UPI Reference No. *
+                      </label>
+                      <input
+                        id={`${uid}-jw-utr`}
+                        data-testid="jw-pay-utr-input"
+                        placeholder="6-22 alphanumeric chars"
+                        value={jwUtrNo}
+                        onChange={e => {
+                          setJwUtrNo(e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase());
+                          clearPayErrors();
+                        }}
+                        className={`${inputCls(!!errors.payment_utr_no)} font-mono`}
+                      />
+                      {err('payment_utr_no')}
+                    </div>
+                  )}
+
+                  {jwPayMode === 'CHEQUE' && (
+                    <div>
+                      <label htmlFor={`${uid}-jw-cheque-no`} className="block text-xs font-bold text-slate-700 mb-1">
+                        Cheque No.
+                      </label>
+                      <input
+                        id={`${uid}-jw-cheque-no`}
+                        data-testid="jw-pay-cheque-no-input"
+                        inputMode="numeric"
+                        placeholder="Optional"
+                        value={jwChequeNo}
+                        onChange={e => setJwChequeNo(e.target.value.replace(/\D/g, ''))}
+                        className={inputCls(false)}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       <button type="button" onClick={save} disabled={busy}
         className="w-full h-14 rounded-2xl bg-indigo-700 hover:bg-indigo-800 text-white text-lg font-bold flex items-center justify-center gap-2 disabled:opacity-60 transition-colors shadow-sm min-w-0">

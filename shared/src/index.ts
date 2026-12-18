@@ -16,3 +16,6 @@ export * from './invoice.js';
 export * from './adminAccess.js';
 export * from './entryChecks.js';
 export * from './riskScan.js';
+export * from './version.js';
+export * from './partnerReport.js';
+export * from './notifications.js';

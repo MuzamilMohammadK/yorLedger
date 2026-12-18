@@ -1,24 +1,47 @@
 {
-  "version": "1.5.0",
-  "buildDate": "2026-11-27",
-  "changelog": [
+  "version": "1.3.0",
+  "releaseDate": "2026-12-19",
+  "buildId": "local",
+  "channel": "production",
+  "title": "Feedback System, Job Work Payments, Partner Management & Notification Centre",
+  "releases": [
     {
-      "version": "1.5.0",
-      "date": "2026-11-27",
-      "changes": [
-        "Return dates shown on invoice PDFs, History, and CSV exports",
-        "Overpaid bills display Refund / credit due instead of Rs. 0.00",
-        "Centered TAX INVOICE title with clean long shop name & address wrapping",
-        "Invoice logo watermark settings with opacity, size, position, and live preview",
-        "App update checker, update banner, and safe cache reload in Settings"
+      "version": "1.3.0",
+      "releaseDate": "2026-12-19",
+      "title": "Feedback System, Job Work Payments, Partner Management & Notification Centre",
+      "features": [
+        "Feedback & Support module in Settings with categories, priority, screenshot attachment, and threaded replies",
+        "Dedicated Admin Portal Feedback Management with KPIs, filters, internal admin notes, and owner notifications",
+        "Initial payment recording during Job Work bill creation (Fully Paid, Partially Paid, Unpaid)",
+        "Centralized Shop Partner Management (Madhu, Vedanth, Sharath) with dynamic payment dropdowns and Partner Transactions report",
+        "Redesigned Business Management Dashboard, compact ERP Dues table, and ERP Notification Centre",
+        "WhatsApp and generic Share attach the complete generated invoice PDF"
+      ],
+      "fixes": [
+        "Atomic Firestore transaction rules for Job Work initial payments and payment soft-deletion",
+        "Eliminated duplicate shop approval notifications using deterministic event IDs",
+        "Excluded version.json from Service Worker precache so new releases are detected immediately",
+        "Real Firebase Auth, Hosting, and Firestore health probes in Admin Portal plus SUSPENDED shop handling"
+      ],
+      "improvements": [
+        "Redesigned 5-group ERP Administration Centre in Settings with non-destructive backup integrity verification",
+        "URL-backed navigation across all Admin Portal tabs"
       ]
     },
     {
-      "version": "1.4.0",
-      "date": "2026-11-26",
-      "changes": [
+      "version": "1.1.0",
+      "releaseDate": "2026-11-27",
+      "title": "Invoice Watermark, Return Dates & Tally Enhancements",
+      "features": [
+        "Invoice logo watermark settings with opacity, size, position, and live preview",
+        "Return dates shown on invoice PDFs, History, and CSV exports",
+        "Overpaid bills display Refund / credit due instead of Rs. 0.00"
+      ],
+      "fixes": [
+        "Centered TAX INVOICE title with clean long shop name & address wrapping"
+      ],
+      "improvements": [
         "Purchases tab & supplier-wise summary in Tally & HSN",
-        "Unified Finished Stock & Tally movement ledger",
         "Row-level polishing payments and bulk polisher settlement"
       ]
     }
