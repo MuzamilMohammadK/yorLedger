@@ -128,6 +128,12 @@ test('duplicate SALE invoice number is rejected (lock document already exists)',
 
 test('soft-deleting an unissued SALE bill releases its saleInvoices lock for reuse; active/paid bills cannot release locks', async () => {
   const db = as(A);
+  // Seed unissued SALE bill #2 and its invoice lock
+  const ok = db.batch();
+  ok.set(db.doc('shops/sA/bills/b3'), bill('SALE', 2));
+  ok.set(db.doc('shops/sA/saleInvoices/2'), { bill_id: 'b3' });
+  await assertSucceeds(ok.commit());
+
   // Active bill lock cannot be deleted by itself
   await assertFails(db.doc('shops/sA/saleInvoices/2').delete());
 
@@ -182,10 +188,10 @@ test('bill totals must add up and a new bill cannot start paid (except JOB_WORK 
     bill_id: 'jw_part', party_id: 'p1', amount: 100000, mode: 'CASH', paid_on: '2026-11-11', collected_by: 'Owner', created_at: now
   });
   jwPartial.set(db.doc('shops/sA/audit/jw_aud_1'), {
-    actor_uid: A.uid, entity: 'bill', entity_id: 'jw_part', action: 'CREATE', before: null, after: { paid_total: 100000 }, at: now
+    actor_uid: A, entity: 'bill', entity_id: 'jw_part', action: 'CREATE', before: null, after: { paid_total: 100000 }, at: now
   });
   jwPartial.set(db.doc('shops/sA/audit/jw_aud_2'), {
-    actor_uid: A.uid, entity: 'payment', entity_id: 'jw_pay_1', action: 'CREATE', before: { amount_due: 210000 }, after: { amount: 100000 }, at: now
+    actor_uid: A, entity: 'payment', entity_id: 'jw_pay_1', action: 'CREATE', before: { amount_due: 210000 }, after: { amount_due: 110000 }, at: now
   });
   await assertSucceeds(jwPartial.commit());
 
@@ -198,10 +204,10 @@ test('bill totals must add up and a new bill cannot start paid (except JOB_WORK 
     bill_id: 'jw_full', party_id: 'p1', amount: 210000, mode: 'CASH', paid_on: '2026-11-11', collected_by: 'Owner', created_at: now
   });
   jwFull.set(db.doc('shops/sA/audit/jw_aud_3'), {
-    actor_uid: A.uid, entity: 'bill', entity_id: 'jw_full', action: 'CREATE', before: null, after: { paid_total: 210000 }, at: now
+    actor_uid: A, entity: 'bill', entity_id: 'jw_full', action: 'CREATE', before: null, after: { paid_total: 210000 }, at: now
   });
   jwFull.set(db.doc('shops/sA/audit/jw_aud_4'), {
-    actor_uid: A.uid, entity: 'payment', entity_id: 'jw_pay_2', action: 'CREATE', before: { amount_due: 210000 }, after: { amount: 210000 }, at: now
+    actor_uid: A, entity: 'payment', entity_id: 'jw_pay_2', action: 'CREATE', before: { amount_due: 210000 }, after: { amount_due: 0 }, at: now
   });
   await assertSucceeds(jwFull.commit());
 
@@ -214,7 +220,7 @@ test('bill totals must add up and a new bill cannot start paid (except JOB_WORK 
     bill_id: 'jw_bad', party_id: 'p1', amount: 100000, mode: 'CASH', paid_on: '2026-11-11', collected_by: 'Owner', created_at: now
   });
   jwBad.set(db.doc('shops/sA/audit/jw_aud_bad'), {
-    actor_uid: A.uid, entity: 'bill', entity_id: 'jw_bad', action: 'CREATE', before: null, after: {}, at: now
+    actor_uid: A, entity: 'bill', entity_id: 'jw_bad', action: 'CREATE', before: null, after: {}, at: now
   });
   await assertFails(jwBad.commit());
   assert.equal((await db.doc('shops/sA/bills/jw_bad').get()).exists, false);
@@ -244,7 +250,7 @@ test('approved owner can manage shop partners; cannot delete; other shop denied'
 test('feedback allows owner submit/read/reply; internalNotes are admin-only', async () => {
   const dbA = as(A);
   await assertSucceeds(dbA.doc('feedback/fb1').set({
-    uid: A.uid, user_email: A.email, shop_id: 'sA', shop_name: 'Shop A',
+    uid: A, user_email: 'o@x.in', shop_id: 'sA', shop_name: 'Shop A',
     category: 'BUG_REPORT', subject: 'Test', description: 'Details', message: 'Details',
     priority: 'HIGH', status: 'SUBMITTED', app_version: '1.3.0', platform: 'Web',
     attachment_data_url: null, attachment_name: null, assigned_admin: null, admin_response: null,
@@ -254,11 +260,11 @@ test('feedback allows owner submit/read/reply; internalNotes are admin-only', as
   await assertFails(as(B).doc('feedback/fb1').get());
   await assertFails(dbA.doc('feedback/fb1').update({ status: 'RESOLVED', updated_at: now }));
   await assertSucceeds(dbA.doc('feedback/fb1/replies/r1').set({
-    author_uid: A.uid, author_email: A.email, author_role: 'OWNER', message: 'More info', created_at: now
+    author_uid: A, author_email: 'o@x.in', author_role: 'OWNER', message: 'More info', created_at: now
   }));
   await assertFails(dbA.doc('feedback/fb1/internalNotes/n1').get());
   await assertFails(dbA.doc('feedback/fb1/internalNotes/n1').set({
-    author_uid: A.uid, author_email: A.email, note: 'Forge', created_at: now
+    author_uid: A, author_email: 'o@x.in', note: 'Forge', created_at: now
   }));
 });
 
@@ -298,6 +304,8 @@ test('bill paid_total must move by exactly the payment amount', async () => {
 
 test('individual payment soft-delete reverses bill totals atomically; double-delete and hard-delete are rejected', async () => {
   const db = as(A);
+  await assertSucceeds(payBatch(db, 'pay1', 10000).commit());
+
   // Hard delete is never allowed
   await assertFails(db.doc('shops/sA/payments/pay1').delete());
 
