@@ -167,7 +167,14 @@ export function nextSaleInvoiceNo(): number {
 export async function isSaleInvoiceFree(shopId: string, raw: string): Promise<boolean> {
   const n = normalizeInvoice(raw);
   if (!n) return false;
-  return !(await getDoc(ref(shopId, 'saleInvoices', String(n)))).exists();
+  const lockSnap = await getDoc(ref(shopId, 'saleInvoices', String(n)));
+  if (!lockSnap.exists()) return true;
+  const billId = lockSnap.data()?.bill_id;
+  if (typeof billId !== 'string' || !billId) return false;
+  const billSnap = await getDoc(ref(shopId, 'bills', billId));
+  if (!billSnap.exists()) return true;
+  const b = billSnap.data();
+  return Boolean(b.deleted_at) && Number(b.paid_total ?? 0) === 0 && Number(b.returned_total ?? 0) === 0;
 }
 
 export async function createBill(shop: Shop, payload: CreateBillPayload) {
@@ -251,6 +258,21 @@ export async function createBill(shop: Shop, payload: CreateBillPayload) {
     updated_at: serverTimestamp()
   };
 
+  if (payload.kind === 'SALE') {
+    const lockRef = ref(shop.id, 'saleInvoices', String(invoiceNo));
+    const lockSnap = await getDoc(lockRef);
+    if (lockSnap.exists()) {
+      const oldBillId = lockSnap.data()?.bill_id;
+      if (typeof oldBillId === 'string' && oldBillId) {
+        const oldBillSnap = await getDoc(ref(shop.id, 'bills', oldBillId));
+        const ob = oldBillSnap.exists() ? oldBillSnap.data() : null;
+        if (!ob || (ob.deleted_at && Number(ob.paid_total ?? 0) === 0 && Number(ob.returned_total ?? 0) === 0)) {
+          await deleteDoc(lockRef);
+        }
+      }
+    }
+  }
+
   await runTransaction(db, async tx => {
     if (payload.kind === 'SALE') {
       const lock = ref(shop.id, 'saleInvoices', String(invoiceNo));
@@ -300,7 +322,7 @@ export async function updateBillReminder(shopId: string, billId: string, remind_
 }
 
 /** Soft delete only; bills with payments or returns can never be deleted (spec §17.4). */
-export async function deleteBill(shopId: string, billId: string, shop?: Shop) {
+export async function deleteBill(shopId: string, billId: string, _shop?: Shop) {
   const b = cache.rawBill(billId);
   if (!b) throw new AppError('Bill not found', 'NOT_FOUND', undefined, 404);
   if (b.paid_total > 0 || b.returned_total > 0) {
@@ -308,6 +330,13 @@ export async function deleteBill(shopId: string, billId: string, shop?: Shop) {
   }
   const batch = writeBatch(db);
   batch.update(ref(shopId, 'bills', billId), { deleted_at: serverTimestamp(), updated_at: serverTimestamp() });
+  // Release the SALE invoice lock atomically so an unissued deleted draft number can be reused.
+  if (b.kind === 'SALE' && b.invoice_no) {
+    const lockRef = ref(shopId, 'saleInvoices', String(b.invoice_no));
+    if ((await getDoc(lockRef)).exists()) {
+      batch.delete(lockRef);
+    }
+  }
   // Reverse any linked stock movements so Finished Stock & Tally stay in sync
   for (const m of cache.rawStockMovements()) {
     if (m.bill_id === billId && m.status !== 'VOID') {
@@ -381,6 +410,93 @@ export async function updateChequeStatus(shopId: string, paymentId: string,
   batch.update(ref(shopId, 'payments', paymentId), { ...patch, updated_at: serverTimestamp() });
   audit(batch, shopId, 'payment', paymentId, 'UPDATE_CHEQUE', null, patch);
   await batch.commit();
+}
+
+/**
+ * Auditable soft-delete of an individual payment transaction.
+ * Atomically marks the payment deleted, releases any NEFT UTR lock,
+ * recalculates the parent bill's paid_total/amount_due/status, and records an audit entry.
+ */
+export async function deletePayment(shopId: string, billId: string, paymentId: string, reason?: string) {
+  if (!billId || !paymentId) {
+    throw new AppError('Invalid bill or payment identifier', 'VALIDATION_ERROR', undefined, 400);
+  }
+  const billRef = ref(shopId, 'bills', billId);
+  const payRef = ref(shopId, 'payments', paymentId);
+  const uid = auth.currentUser?.uid ?? null;
+  const cleanReason = reason?.trim() || 'Deleted incorrect payment';
+
+  await runTransaction(db, async tx => {
+    const [bSnap, pSnap] = await Promise.all([tx.get(billRef), tx.get(payRef)]);
+    if (!bSnap.exists() || bSnap.data().deleted_at) {
+      throw new AppError('Bill not found', 'NOT_FOUND', undefined, 404);
+    }
+    if (!pSnap.exists()) {
+      throw new AppError('Payment transaction not found', 'NOT_FOUND', undefined, 404);
+    }
+    const pay = pSnap.data();
+    if (pay.bill_id !== billId) {
+      throw new AppError('Payment does not belong to the selected bill', 'FORBIDDEN', undefined, 403);
+    }
+    if (pay.deleted_at) {
+      throw new AppError('This payment has already been deleted', 'ALREADY_DELETED', undefined, 409);
+    }
+    if (pay.mode === 'CHEQUE' && pay.clearing_status === 'CLEARED') {
+      throw new AppError(
+        'This cheque payment is already marked as cleared and cannot be deleted directly.',
+        'PAYMENT_LOCKED',
+        undefined,
+        409
+      );
+    }
+
+    const bill = bSnap.data();
+    const amount = Number(pay.amount ?? 0);
+    const paid_total = Math.max(0, Number(bill.paid_total ?? 0) - amount);
+    const amount_due = Number(bill.grand_total ?? 0) - paid_total - Number(bill.returned_total ?? 0);
+
+    if (pay.mode === 'NEFT' && typeof pay.utr_no === 'string' && pay.utr_no) {
+      const utrRef = ref(shopId, 'utrs', pay.utr_no);
+      const utrSnap = await tx.get(utrRef);
+      if (utrSnap.exists() && utrSnap.data()?.payment_id === paymentId) {
+        tx.delete(utrRef);
+      }
+    }
+
+    tx.update(payRef, {
+      deleted_at: serverTimestamp(),
+      deleted_by: uid,
+      delete_reason: cleanReason,
+      updated_at: serverTimestamp()
+    });
+    tx.update(billRef, {
+      paid_total,
+      amount_due,
+      status: amount_due <= 0 ? 'SETTLED' : 'PENDING',
+      last_op: paymentId,
+      updated_at: serverTimestamp()
+    });
+    audit(
+      tx,
+      shopId,
+      'payment',
+      paymentId,
+      'DELETE',
+      {
+        bill_id: billId,
+        amount,
+        mode: pay.mode ?? null,
+        payment_date: pay.payment_date ?? null,
+        amount_due: bill.amount_due
+      },
+      {
+        deleted_by: uid,
+        delete_reason: cleanReason,
+        paid_total,
+        amount_due
+      }
+    );
+  });
 }
 
 // ---------------- Returns ----------------

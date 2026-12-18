@@ -35,6 +35,55 @@ export interface DashboardSeries {
 const pad = (n: number) => String(n).padStart(2, '0');
 const iso = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const istFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+
+/**
+ * Normalizes any stored date (`YYYY-MM-DD`, ISO timestamp, `DD/MM/YYYY`, `Date`,
+ * or Firestore `Timestamp`-like object) into an IST calendar `YYYY-MM-DD` key.
+ */
+export function toIstDateKey(v: unknown): string | null {
+  if (v == null) return null;
+  if (typeof v === 'string') {
+    const s = v.trim();
+    if (!s) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const dmy = s.match(/^(\d{2})[\/-](\d{2})[\/-](\d{4})$/);
+    if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+    const parsed = new Date(s);
+    if (!Number.isNaN(parsed.getTime())) return istFmt.format(parsed);
+    return null;
+  }
+  if (v instanceof Date) {
+    return Number.isNaN(v.getTime()) ? null : istFmt.format(v);
+  }
+  if (typeof v === 'object') {
+    const obj = v as { toDate?: () => Date; seconds?: number; _seconds?: number };
+    if (typeof obj.toDate === 'function') {
+      const d = obj.toDate();
+      return d instanceof Date && !Number.isNaN(d.getTime()) ? istFmt.format(d) : null;
+    }
+    const secs = typeof obj.seconds === 'number' ? obj.seconds : typeof obj._seconds === 'number' ? obj._seconds : null;
+    if (secs !== null) return istFmt.format(new Date(secs * 1000));
+  }
+  return null;
+}
+
+/**
+ * Returns IST-aware inclusive start (`00:00:00+05:30`) and exclusive next-day end
+ * (`00:00:00+05:30` of `toKey + 1 day`) in UTC ms alongside canonical `YYYY-MM-DD` keys.
+ */
+export function istRangeBounds(fromKey: string, toKey: string): {
+  fromKey: string;
+  toKey: string;
+  startUtcMs: number;
+  endExclusiveUtcMs: number;
+} {
+  const startUtcMs = new Date(`${fromKey}T00:00:00+05:30`).getTime();
+  const nextDay = new Date(`${toKey}T00:00:00Z`);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  const endExclusiveUtcMs = new Date(`${iso(nextDay)}T00:00:00+05:30`).getTime();
+  return { fromKey, toKey, startUtcMs, endExclusiveUtcMs };
+}
 
 /** Inclusive date range (YYYY-MM-DD, IST calendar) for a period; `today` is the IST date. */
 export function periodRange(period: DashboardPeriod, today: string, earliest?: string): { from: string; to: string } {
@@ -64,16 +113,20 @@ export function periodRange(period: DashboardPeriod, today: string, earliest?: s
 const netValue = (b: DashBill) => b.grand_total - b.returned_total;
 
 export function dashboardFigures(period: DashboardPeriod, today: string, bills: DashBill[], payments: DashEvent[], returns: DashEvent[]): DashboardFigures {
-  const earliest = bills.reduce<string | undefined>((m, b) => (!m || b.bill_date < m ? b.bill_date : m), undefined);
+  const normBills = bills.map(b => ({ ...b, bill_date: toIstDateKey(b.bill_date) ?? '' }));
+  const earliest = normBills.reduce<string | undefined>((m, b) => (b.bill_date && (!m || b.bill_date < m) ? b.bill_date : m), undefined);
   const { from, to } = periodRange(period, today, earliest);
-  const inP = (d: string) => d >= from && d <= to;
-  const pb = bills.filter(b => inP(b.bill_date));
+  const inP = (d: unknown) => {
+    const k = toIstDateKey(d);
+    return k !== null && k >= from && k <= to;
+  };
+  const pb = normBills.filter(b => inP(b.bill_date));
   const pending = pb.filter(b => b.amount_due > 0);
   const settled = pb.filter(b => b.amount_due <= 0);
   const payments_count = payments.filter(p => inP(p.date)).length;
   const returns_count = returns.filter(r => inP(r.date)).length;
-  const to_collect = bills.filter(b => b.kind === 'SALE' && b.amount_due > 0).reduce((s, b) => s + b.amount_due, 0);
-  const to_pay = bills.filter(b => b.kind !== 'SALE' && b.amount_due > 0).reduce((s, b) => s + b.amount_due, 0);
+  const to_collect = normBills.filter(b => b.kind === 'SALE' && b.amount_due > 0).reduce((s, b) => s + b.amount_due, 0);
+  const to_pay = normBills.filter(b => b.kind !== 'SALE' && b.amount_due > 0).reduce((s, b) => s + b.amount_due, 0);
   const sum = (k: DashBill['kind']) => pb.filter(b => b.kind === k).reduce((s, b) => s + netValue(b), 0);
   return {
     period, from, to,
@@ -88,7 +141,8 @@ export function dashboardFigures(period: DashboardPeriod, today: string, bills: 
 }
 
 export function dashboardSeries(period: DashboardPeriod, today: string, bills: DashBill[], payments: DashEvent[], returns: DashEvent[]): DashboardSeries {
-  const earliest = bills.reduce<string | undefined>((m, b) => (!m || b.bill_date < m ? b.bill_date : m), undefined);
+  const normBills = bills.map(b => ({ ...b, bill_date: toIstDateKey(b.bill_date) ?? '' }));
+  const earliest = normBills.reduce<string | undefined>((m, b) => (b.bill_date && (!m || b.bill_date < m) ? b.bill_date : m), undefined);
   const { from, to } = periodRange(period, today, earliest);
   const daily = period === 'this_month' || period === 'last_30_days';
   const buckets: DashboardSeries['buckets'] = [];
@@ -109,7 +163,7 @@ export function dashboardSeries(period: DashboardPeriod, today: string, bills: D
       m++; if (m > 12) { m = 1; y++; }
     }
   }
-  const pb = bills.filter(b => b.bill_date >= from && b.bill_date <= to);
+  const pb = normBills.filter(b => b.bill_date >= from && b.bill_date <= to);
   for (const b of pb) {
     const i = index.get(daily ? b.bill_date : b.bill_date.slice(0, 7));
     if (i === undefined) continue;

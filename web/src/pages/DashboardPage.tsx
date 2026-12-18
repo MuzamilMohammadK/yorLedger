@@ -26,7 +26,7 @@ export const DashboardPage: React.FC = () => {
   });
   const setPeriod = (p: DashboardPeriod) => { setPeriodState(p); try { localStorage.setItem(PERIOD_KEY, p); } catch { /* optional */ } };
 
-  const { data } = useLive(() => api.getDashboard(period), [period]);
+  const { data, error: dashErr } = useLive(() => api.getDashboard(period), [period]);
   const { data: recent, error: recentErr } = useLive(() => api.getRecentTransactions(5), []);
   const f = data?.figures;
   const rs = (p?: number) => (p === undefined ? '…' : formatPaiseToINR(p, true));
@@ -86,6 +86,11 @@ export const DashboardPage: React.FC = () => {
           </div>
           {f && <p className="text-sm text-slate-500 tabular-nums">{fmtDate(f.from)} → {fmtDate(f.to)}</p>}
         </div>
+        {dashErr && (
+          <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            <span className="font-semibold">Unable to load dashboard summary:</span> {dashErr}
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {cards.map(c => (
             <div key={c.title} className="rounded-2xl bg-white border border-slate-200 p-4">
@@ -95,6 +100,15 @@ export const DashboardPage: React.FC = () => {
             </div>
           ))}
         </div>
+        {import.meta.env.DEV && data && (
+          <details className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 font-mono">
+            <summary className="cursor-pointer font-semibold">Dev debug: query &amp; doc counts</summary>
+            <div className="mt-1.5 space-y-0.5">
+              <div>period={f?.period} range={f?.from}..{f?.to}</div>
+              <div>rawBills={data.debug.rawBillsCount} periodBills={f?.bills_count} periodPayments={f?.payments_count}/{data.debug.totalPaymentsCount} periodReturns={f?.returns_count}/{data.debug.totalReturnsCount}</div>
+            </div>
+          </details>
+        )}
       </section>
 
       {/* §6.4 charts */}

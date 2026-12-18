@@ -215,6 +215,16 @@ service cloud.firestore {
               && getAfter(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op)).data.bill_id == billId
               && request.resource.data.paid_total == resource.data.paid_total
                    + getAfter(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op)).data.amount)
+            // payment reversal (soft-delete an individual active payment in the same transaction)
+            || (onlyChanges(['paid_total', 'amount_due', 'status', 'last_op', 'updated_at'])
+              && request.resource.data.last_op is string
+              && exists(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op))
+              && get(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op)).data.bill_id == billId
+              && get(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op)).data.get('deleted_at', null) == null
+              && getAfter(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op)).data.get('deleted_at', null) != null
+              && request.resource.data.paid_total >= 0
+              && request.resource.data.paid_total == resource.data.paid_total
+                   - get(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op)).data.amount)
             // return (amount_due may go below zero = party credit; never auto-refunded)
             || (onlyChanges(['returned_total', 'returned_qty', 'amount_due', 'status', 'last_op', 'updated_at'])
               && getAfter(/databases/$(database)/documents/shops/$(shopId)/returns/$(request.resource.data.last_op)).data.bill_id == billId
@@ -233,7 +243,17 @@ service cloud.firestore {
         allow read: if approvedOwner(shopId);
         allow create: if approvedOwner(shopId)
           && getAfter(billPath(shopId, request.resource.data.bill_id)).data.invoice_no == int(invoiceNo);
-        allow update, delete: if false;
+        allow update: if false;
+        // Allow releasing the lock only when the linked SALE bill is unissued (no payments/returns)
+        // and is soft-deleted in this batch or already soft-deleted.
+        allow delete: if approvedOwner(shopId)
+          && resource != null
+          && resource.data.bill_id is string
+          && exists(billPath(shopId, resource.data.bill_id))
+          && get(billPath(shopId, resource.data.bill_id)).data.paid_total == 0
+          && get(billPath(shopId, resource.data.bill_id)).data.returned_total == 0
+          && (get(billPath(shopId, resource.data.bill_id)).data.get('deleted_at', null) != null
+              || getAfter(billPath(shopId, resource.data.bill_id)).data.get('deleted_at', null) != null);
       }
 
       // ---------- payments ----------
@@ -249,16 +269,27 @@ service cloud.firestore {
                && !exists(/databases/$(database)/documents/shops/$(shopId)/utrs/$(request.resource.data.utr_no))
                && existsAfter(/databases/$(database)/documents/shops/$(shopId)/utrs/$(request.resource.data.utr_no))))
           && getAfter(billPath(shopId, request.resource.data.bill_id)).data.last_op == paymentId;
-        // Cheque deposit / clearing dates are filled in later.
-        allow update: if approvedOwner(shopId) && resource != null && resource.data.get('mode', '') == 'CHEQUE'
-          && onlyChanges(['deposit_date', 'clearing_date', 'clearing_status', 'updated_at']);
+        // Cheque deposit / clearing dates are filled in later, or an active payment is soft-deleted atomically with its bill.
+        allow update: if approvedOwner(shopId) && resource != null && (
+          (resource.data.get('mode', '') == 'CHEQUE'
+            && resource.data.get('deleted_at', null) == null
+            && onlyChanges(['deposit_date', 'clearing_date', 'clearing_status', 'updated_at']))
+          || (resource.data.get('deleted_at', null) == null
+            && onlyChanges(['deleted_at', 'deleted_by', 'delete_reason', 'updated_at'])
+            && request.resource.data.deleted_at != null
+            && getAfter(billPath(shopId, resource.data.bill_id)).data.last_op == paymentId)
+        );
         allow delete: if false;
       }
 
       match /utrs/{utr} {
         allow read: if approvedOwner(shopId);
         allow create: if approvedOwner(shopId);
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if approvedOwner(shopId)
+          && resource != null
+          && resource.data.payment_id is string
+          && getAfter(/databases/$(database)/documents/shops/$(shopId)/payments/$(resource.data.payment_id)).data.get('deleted_at', null) != null;
       }
 
       // ---------- returns ----------

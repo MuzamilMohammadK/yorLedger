@@ -9,7 +9,7 @@ import {
   ReportFilterOptions, InvoiceSettings, NotificationSettings, AppPreferences,
   UpdateShopProfilePayload, UpdateGSTSettingsPayload, DateRangeOption, LedgerFilterOptions,
   CreateBillPayload, PaymentPayload, ReturnPayload, ShopSettingsData, ShopDocumentType,
-  DashboardPeriod, DashBill, dashboardFigures, dashboardSeries,
+  DashboardPeriod, DashBill, dashboardFigures, dashboardSeries, toIstDateKey,
   ReportBill, purchaseLedger, salesLedger, jobWorkLedger, gstDashboard,
   TallyFilter, TallyMovementKind, buildTally, computeHsnBalances, summarizePolishing,
   allocatePolishPayments
@@ -293,6 +293,10 @@ export const api = {
   updateChequeStatus: async (paymentId: string, patch: Parameters<typeof ledger.updateChequeStatus>[2]) => {
     const s = await shopReady();
     await ledger.updateChequeStatus(s.id, paymentId, patch);
+  },
+  deletePayment: async (billId: string, paymentId: string, reason?: string) => {
+    const s = await shopReady();
+    await ledger.deletePayment(s.id, billId, paymentId, reason);
   },
   recordReturn: async (payload: ReturnPayload) => {
     const s = await shopReady();
@@ -597,12 +601,23 @@ export const api = {
     await shopReady();
     const today = todayIST();
     const bills: DashBill[] = cache.rawBills().map(b => ({
-      id: b.id, kind: b.kind, bill_date: b.bill_date, grand_total: b.grand_total,
-      returned_total: b.returned_total, paid_total: b.paid_total, amount_due: b.amount_due
+      id: b.id,
+      kind: b.kind,
+      bill_date: toIstDateKey(b.bill_date) ?? toIstDateKey(b.created_at) ?? '',
+      grand_total: Number(b.grand_total ?? 0),
+      returned_total: Number(b.returned_total ?? 0),
+      paid_total: Number(b.paid_total ?? 0),
+      amount_due: Number(b.amount_due ?? 0)
     }));
-    const pays = cache.payments().map(p => ({ date: p.payment_date }));
-    const rets = cache.returns().map(r => ({ date: r.return_date }));
-    return { figures: dashboardFigures(period, today, bills, pays, rets), series: dashboardSeries(period, today, bills, pays, rets) };
+    const pays = cache.payments().map(p => ({ date: toIstDateKey(p.payment_date) ?? '' }));
+    const rets = cache.returns().map(r => ({ date: toIstDateKey(r.return_date) ?? '' }));
+    const figures = dashboardFigures(period, today, bills, pays, rets);
+    const series = dashboardSeries(period, today, bills, pays, rets);
+    return {
+      figures,
+      series,
+      debug: { rawBillsCount: bills.length, totalPaymentsCount: pays.length, totalReturnsCount: rets.length }
+    };
   },
 
   /** Every live bill (exact paise), newest first. */
@@ -619,16 +634,18 @@ export const api = {
     let to_collect = 0, to_pay = 0, late_collect = 0, late_pay = 0, credit = 0;
     let today_sales = 0, month_sales = 0, month_purchases = 0;
     for (const b of cache.rawBills()) {
+      const billDate = toIstDateKey(b.bill_date) ?? toIstDateKey(b.created_at) ?? '';
+      const remindOn = toIstDateKey(b.remind_on);
       const due: number = b.amount_due;
       const isSale = b.kind === 'SALE';
-      const late = !!b.remind_on && b.remind_on < today && due > 0;
+      const late = !!remindOn && remindOn < today && due > 0;
       if (due > 0) {
         if (isSale) { to_collect += due; if (late) late_collect += due; }
         else { to_pay += due; if (late) late_pay += due; }
       } else if (due < 0) credit += -due;
       const net = b.grand_total - b.returned_total;
-      if (isSale && b.bill_date === today) today_sales += net;
-      if (b.bill_date.startsWith(month)) {
+      if (isSale && billDate === today) today_sales += net;
+      if (billDate.startsWith(month)) {
         if (isSale) month_sales += net; else if (b.kind === 'PURCHASE') month_purchases += net;
       }
     }

@@ -126,6 +126,35 @@ test('duplicate SALE invoice number is rejected (lock document already exists)',
   await assertSucceeds(ok.commit());
 });
 
+test('soft-deleting an unissued SALE bill releases its saleInvoices lock for reuse; active/paid bills cannot release locks', async () => {
+  const db = as(A);
+  // Active bill lock cannot be deleted by itself
+  await assertFails(db.doc('shops/sA/saleInvoices/2').delete());
+
+  // Soft-delete unissued SALE bill #2 and release its lock in one batch
+  const del = db.batch();
+  del.update(db.doc('shops/sA/bills/b3'), { deleted_at: now, updated_at: now });
+  del.delete(db.doc('shops/sA/saleInvoices/2'));
+  await assertSucceeds(del.commit());
+
+  // Invoice #2 can now be reused for a new SALE bill
+  const reuse = db.batch();
+  reuse.set(db.doc('shops/sA/bills/b3_reused'), bill('SALE', 2));
+  reuse.set(db.doc('shops/sA/saleInvoices/2'), { bill_id: 'b3_reused' });
+  await assertSucceeds(reuse.commit());
+
+  // A bill with payments (paid_total > 0) cannot release its lock or be soft-deleted
+  await env.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().doc('shops/sA/bills/b_paid').set(bill('SALE', 63, { paid_total: 1000, amount_due: 209000 }));
+    await ctx.firestore().doc('shops/sA/saleInvoices/63').set({ bill_id: 'b_paid' });
+  });
+  const badDel = db.batch();
+  badDel.update(db.doc('shops/sA/bills/b_paid'), { deleted_at: now, updated_at: now });
+  badDel.delete(db.doc('shops/sA/saleInvoices/63'));
+  await assertFails(badDel.commit());
+  await assertFails(db.doc('shops/sA/saleInvoices/63').delete());
+});
+
 test('a SALE bill without its invoice lock is rejected', async () => {
   await assertFails(as(A).doc('shops/sA/bills/b9').set(bill('SALE', 9)));
 });
@@ -174,6 +203,27 @@ test('bill paid_total must move by exactly the payment amount', async () => {
   b.set(db.doc('shops/sA/payments/pay3'), { bill_id: 'b1', party_id: 'p1', amount: 100, mode: 'CASH', paid_on: now, collected_by: 'R', created_at: now });
   b.update(db.doc('shops/sA/bills/b1'), { paid_total: 5000, amount_due: 205000, status: 'PENDING', last_op: 'pay3', updated_at: now });
   await assertFails(b.commit());
+});
+
+test('individual payment soft-delete reverses bill totals atomically; double-delete and hard-delete are rejected', async () => {
+  const db = as(A);
+  // Hard delete is never allowed
+  await assertFails(db.doc('shops/sA/payments/pay1').delete());
+
+  // Soft-deleting pay1 (10000) without updating the bill is rejected
+  await assertFails(db.doc('shops/sA/payments/pay1').update({ deleted_at: now, deleted_by: A, delete_reason: 'typo', updated_at: now }));
+
+  // Atomic soft-delete of pay1 + bill balance update succeeds
+  const rev = db.batch();
+  rev.update(db.doc('shops/sA/payments/pay1'), { deleted_at: now, deleted_by: A, delete_reason: 'typo', updated_at: now });
+  rev.update(db.doc('shops/sA/bills/b1'), { paid_total: 0, amount_due: 210000, status: 'PENDING', last_op: 'pay1', updated_at: now });
+  await assertSucceeds(rev.commit());
+
+  // Attempting to delete the same already-deleted payment again is rejected
+  const rev2 = db.batch();
+  rev2.update(db.doc('shops/sA/payments/pay1'), { deleted_at: now, deleted_by: A, delete_reason: 'again', updated_at: now });
+  rev2.update(db.doc('shops/sA/bills/b1'), { paid_total: 0, amount_due: 210000, status: 'PENDING', last_op: 'pay1', updated_at: now });
+  await assertFails(rev2.commit());
 });
 
 test('NEFT UTR numbers are unique per shop', async () => {

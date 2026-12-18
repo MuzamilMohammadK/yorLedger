@@ -255,7 +255,9 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
   const [stockWarnings, setStockWarnings] = useState<Record<number, string>>({});
   const [stockCatalog, setStockCatalog] = useState<string[]>([]);
   const [itemHsnMap, setItemHsnMap] = useState<Record<string, string>>({});
+  const [itemPriceMap, setItemPriceMap] = useState<Record<string, number>>({});
   const [openCatalogRow, setOpenCatalogRow] = useState<number | null>(null);
+  const [activeCatalogIdx, setActiveCatalogIdx] = useState<number>(-1);
   const [dismissedHsnPrompt, setDismissedHsnPrompt] = useState<Record<number, string>>({});
   const [savingHsnRow, setSavingHsnRow] = useState<number | null>(null);
   const checkTimer = useRef<number | undefined>(undefined);
@@ -274,6 +276,13 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
     api.getStockTally().then(tally => {
       const names = tally.map(t => t.item_name).filter(Boolean);
       setStockCatalog(Array.from(new Set(names)));
+      const prices: Record<string, number> = {};
+      for (const entry of tally) {
+        if (entry.item_name && entry.unit_price_paise && entry.unit_price_paise > 0) {
+          prices[entry.item_name.trim().toLowerCase()] = entry.unit_price_paise;
+        }
+      }
+      setItemPriceMap(prices);
     }).catch(() => undefined);
   }, []);
 
@@ -403,6 +412,35 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
   }, [items, kind]);
 
   const setItem = (i: number, patch: Partial<DraftItem>) => setItems(prev => prev.map((it, k) => (k === i ? { ...it, ...patch } : it)));
+  const selectCatalogItem = (i: number, catName: string) => {
+    const key = catName.trim().toLowerCase();
+    const savedHsn = itemHsnMap[key];
+    const savedPricePaise = itemPriceMap[key];
+    setItems(prev =>
+      prev.map((row, k) => {
+        if (k !== i) return row;
+        const rateStr = !row.rate.trim() && savedPricePaise && savedPricePaise > 0
+          ? String(savedPricePaise / 100)
+          : row.rate;
+        return {
+          ...row,
+          name: catName,
+          hsnCode: savedHsn ?? row.hsnCode ?? '',
+          rate: rateStr
+        };
+      })
+    );
+    setOpenCatalogRow(null);
+    setActiveCatalogIdx(-1);
+    setErrors(prev => {
+      const n = { ...prev };
+      delete n[`items.${i}.name`];
+      delete n[`items.${i}.hsn_code`];
+      delete n[`items.${i}.rate`];
+      delete n.items;
+      return n;
+    });
+  };
   const chooseParty = (p: Party) => {
     setPartyId(p.id);
     setPartyQuery('');
@@ -1011,45 +1049,70 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
                     <div className="relative flex-1 min-w-0">
                       <input
                         value={it.name}
-                        onFocus={() => setOpenCatalogRow(i)}
-                        onBlur={() => setTimeout(() => setOpenCatalogRow(prev => (prev === i ? null : prev)), 150)}
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded={openCatalogRow === i && catalogMatches.length > 0}
+                        aria-controls={openCatalogRow === i ? `${uid}-item-list-${i}` : undefined}
+                        onFocus={() => { setOpenCatalogRow(i); setActiveCatalogIdx(-1); }}
+                        onBlur={() => setTimeout(() => { setOpenCatalogRow(prev => (prev === i ? null : prev)); setActiveCatalogIdx(-1); }, 150)}
                         onChange={e => {
                           setItem(i, { name: e.target.value });
                           setOpenCatalogRow(i);
+                          setActiveCatalogIdx(-1);
                           setErrors(prev => { const n = { ...prev }; delete n[`items.${i}.name`]; delete n.items; return n; });
+                        }}
+                        onKeyDown={e => {
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            if (openCatalogRow !== i) setOpenCatalogRow(i);
+                            if (catalogMatches.length > 0) {
+                              setActiveCatalogIdx(prev => (prev + 1) % catalogMatches.length);
+                            }
+                          } else if (e.key === 'ArrowUp' && openCatalogRow === i && catalogMatches.length > 0) {
+                            e.preventDefault();
+                            setActiveCatalogIdx(prev => (prev <= 0 ? catalogMatches.length - 1 : prev - 1));
+                          } else if (e.key === 'Enter' && openCatalogRow === i && catalogMatches.length > 0) {
+                            e.preventDefault();
+                            const pick = catalogMatches[activeCatalogIdx >= 0 ? activeCatalogIdx : 0];
+                            if (pick) selectCatalogItem(i, pick);
+                          } else if (e.key === 'Escape' && openCatalogRow === i) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            e.nativeEvent.stopImmediatePropagation();
+                            setOpenCatalogRow(null);
+                            setActiveCatalogIdx(-1);
+                          }
                         }}
                         placeholder={t('item_name_ph')}
                         aria-label={t('item_name')}
                         className={inputCls(!!errors[`items.${i}.name`])}
                       />
                       {catalogMatches.length > 0 && (
-                        <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-xl border border-slate-200 shadow-lg max-h-44 overflow-y-auto divide-y divide-slate-100">
-                          {catalogMatches.map(catName => {
-                            const savedHsn = itemHsnMap[catName.toLowerCase()];
+                        <div
+                          id={`${uid}-item-list-${i}`}
+                          role="listbox"
+                          className="absolute left-0 right-0 top-full mt-1 z-50 bg-white rounded-xl border border-slate-200 shadow-lg max-h-44 overflow-y-auto divide-y divide-slate-100"
+                        >
+                          {catalogMatches.map((catName, idx) => {
+                            const key = catName.toLowerCase();
+                            const savedHsn = itemHsnMap[key];
+                            const savedPricePaise = itemPriceMap[key];
+                            const isActive = activeCatalogIdx === idx;
                             return (
                               <button
                                 key={catName}
                                 type="button"
-                                onPointerDown={e => e.preventDefault()}
-                                onMouseDown={e => {
-                                  e.preventDefault();
-                                  setItem(i, {
-                                    name: catName,
-                                    hsnCode: savedHsn ?? it.hsnCode ?? ''
-                                  });
-                                  setOpenCatalogRow(null);
-                                  setErrors(prev => {
-                                    const n = { ...prev };
-                                    delete n[`items.${i}.name`];
-                                    delete n[`items.${i}.hsn_code`];
-                                    delete n.items;
-                                    return n;
-                                  });
-                                }}
-                                className="w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 flex items-center justify-between gap-2"
+                                role="option"
+                                aria-selected={isActive}
+                                onMouseDown={e => e.preventDefault()}
+                                onClick={() => selectCatalogItem(i, catName)}
+                                className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 ${isActive ? 'bg-indigo-50 text-indigo-900' : 'hover:bg-indigo-50'}`}
                               >
                                 <span className="font-medium text-slate-800 truncate">{catName}</span>
-                                {savedHsn && <span className="text-xs font-mono text-slate-500 shrink-0">HSN {savedHsn}</span>}
+                                <span className="flex items-center gap-2 shrink-0">
+                                  {savedPricePaise ? <span className="text-xs font-mono text-slate-500">₹{(savedPricePaise / 100).toLocaleString('en-IN')}</span> : null}
+                                  {savedHsn && <span className="text-xs font-mono text-slate-500">HSN {savedHsn}</span>}
+                                </span>
                               </button>
                             );
                           })}

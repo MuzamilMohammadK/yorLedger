@@ -30,6 +30,8 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
   const navigate = useNavigate();
   const [returnOpen, setReturnOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [paymentToDelete, setPaymentToDelete] = useState<{ id: string; amount_paise: number } | null>(null);
+  const [deletingPayment, setDeletingPayment] = useState(false);
   const [editing, setEditing] = useState(false);
   const raw = cache.rawBill(bill.id);
   const [remindOn, setRemindOn] = useState<string>(raw?.remind_on ?? '');
@@ -193,9 +195,26 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
             <section>
               <h3 className="text-base font-bold text-slate-900 mb-2">{t('money_list')}</h3>
               <div className="space-y-2">
-                {bill.payments.map(p => (
+                {bill.payments.map(p => {
+                  const isClearedCheque = p.payment_mode === 'CHEQUE' && p.clearing_status === 'CLEARED';
+                  return (
                   <div key={p.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="flex justify-between text-base"><span className="font-semibold">{t(`mode_${p.payment_mode}` as any)} · {fmtDate(p.payment_date)}</span><span className="font-bold">{rs(p.amount_paise)}</span></div>
+                    <div className="flex justify-between items-start gap-2 text-base">
+                      <span className="font-semibold">{t(`mode_${p.payment_mode}` as any)} · {fmtDate(p.payment_date)}</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-bold">{rs(p.amount_paise)}</span>
+                        <button
+                          type="button"
+                          data-testid={`delete-payment-${p.id}`}
+                          disabled={isClearedCheque}
+                          title={isClearedCheque ? 'Cleared cheque payments cannot be deleted directly' : 'Delete payment transaction'}
+                          onClick={() => setPaymentToDelete({ id: p.id, amount_paise: p.amount_paise })}
+                          className="h-8 px-2.5 rounded-lg border border-rose-200 bg-white text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete
+                        </button>
+                      </div>
+                    </div>
                     <p className="text-sm text-slate-500">
                       {p.payment_mode === 'NEFT' && `UTR ${p.reference_number}`}
                       {p.payment_mode === 'CHEQUE' && `${t('cheque_no')} ${p.cheque_number ?? '—'} · ${t('deposit_date')} ${p.deposit_date ?? '—'}`}
@@ -212,7 +231,8 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
                     {p.clearing_status === 'CLEARED' && <p className="text-sm font-semibold text-emerald-700">{t('mark_cleared')}</p>}
                     {p.clearing_status === 'BOUNCED' && <p className="text-sm font-bold text-rose-700">{t('mark_bounced')}</p>}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}
@@ -345,6 +365,56 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
         </div>
       </Sheet>
       <AddReturnModal isOpen={returnOpen} onClose={() => setReturnOpen(false)} onSuccess={() => undefined} transaction={bill} />
+      {paymentToDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-payment-title"
+          className="fixed inset-0 z-[60] bg-slate-900/60 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 id="delete-payment-title" className="text-lg font-bold text-slate-900">
+                  Delete Payment Transaction?
+                </h3>
+                <p className="mt-1 text-sm text-slate-600">
+                  Are you sure you want to delete this payment of <strong className="text-slate-900">{rs(paymentToDelete.amount_paise)}</strong>? This will update the paid amount, remaining balance, cash/bank records, and party ledger.
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingPayment}
+                onClick={() => setPaymentToDelete(null)}
+                className="h-11 rounded-xl border-2 border-slate-300 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingPayment}
+                onClick={() => act(async () => {
+                  setDeletingPayment(true);
+                  try {
+                    await api.deletePayment(bill.id, paymentToDelete.id);
+                    setPaymentToDelete(null);
+                  } finally {
+                    setDeletingPayment(false);
+                  }
+                })}
+                className="h-11 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-bold disabled:opacity-60"
+              >
+                {deletingPayment ? 'Deleting…' : 'Delete Payment'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

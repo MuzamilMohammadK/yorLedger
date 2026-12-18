@@ -180,7 +180,9 @@ class ShopCache {
 
   payments(): PaymentRecord[] {
     if (this.memo.payments) return this.memo.payments;
-    const out = [...this.raw.payments.values()].map(p => this.toPayment(p));
+    const out = [...this.raw.payments.values()]
+      .filter(p => !p.deleted_at)
+      .map(p => this.toPayment(p));
     return (this.memo.payments = out);
   }
 
