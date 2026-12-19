@@ -10,6 +10,7 @@ import { useShell } from '../components/layout/AppShell';
 import { CircularPager } from '../components/ledger/CircularPager';
 import { BillForm } from '../components/ledger/BillForm';
 import { TransactionsTable } from '../components/simple/TransactionsTable';
+import { FeatureGate } from '../components/ui/FeatureGate';
 
 const VIEW_IDS = ['party', 'sales', 'purchases'] as const;
 
@@ -100,6 +101,7 @@ export const LedgerPage: React.FC = () => {
             </div>
           </div>
 
+          <FeatureGate feature="advanced_ledger" title={t('party_ledger')}>
           <section className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
             <h2 className="px-4 pt-4 text-lg font-bold text-slate-900">{t('party_ledger')}</h2>
             {!statement.length && <p className="p-4 text-base text-slate-500">{t('no_bills')}</p>}
@@ -128,6 +130,7 @@ export const LedgerPage: React.FC = () => {
               </table>
             </div>
           </section>
+          </FeatureGate>
         </>
       )}
     </div>

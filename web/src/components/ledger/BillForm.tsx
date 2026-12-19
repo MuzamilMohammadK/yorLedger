@@ -2,9 +2,10 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Trash2, ShoppingBag, Truck, Scissors, Loader2, CheckCircle2, ChevronDown, ChevronUp, MessageCircle, AlertTriangle, Search, UserPlus, Camera, FileText, Share2, X, Banknote, Landmark, Receipt } from 'lucide-react';
 import {
-  BillKind, InitialPaymentDetails, InitialPaymentStatus, Party, Transaction,
+  BillKind, FEATURE_DISABLED_MESSAGE, InitialPaymentDetails, InitialPaymentStatus, Party, Transaction,
   computeInitialPaymentSummary, computeTax, formatPaiseToINR, getStateByCode, normalizeInvoice, validateInitialPayment
 } from '@yorbalance/shared';
+import { useFeature } from '../ui/FeatureGate';
 import { api, ApiError } from '../../lib/api';
 import { useLive } from '../../lib/useLiveData';
 import { cache } from '../../lib/data/cache';
@@ -209,6 +210,9 @@ const SareeDropdown: React.FC<{
 
 export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE', 'JOB_WORK'], partyId: partyProp, onPartyChange, draft, onSaved, onDone, onScan, onNewParty }) => {
   const { shop } = useAuth();
+  const ocrEnabled = useFeature('ocr_scan');
+  const jobWorkEnabled = useFeature('job_work_billing');
+  const whatsappEnabled = useFeature('whatsapp_share');
   const { t } = useI18n();
   const navigate = useNavigate();
   const defaultGst = String((shop?.default_gst_bp ?? 500) / 100);
@@ -715,6 +719,10 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
             disabled={sharingAction !== null}
             onClick={async () => {
               if (!shop || sharingAction) return;
+              if (!whatsappEnabled) {
+                setFormError(FEATURE_DISABLED_MESSAGE);
+                return;
+              }
               setSharingAction('pdf');
               setShareNotice(null);
               setFormError(null);
@@ -736,6 +744,10 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
             disabled={sharingAction !== null}
             onClick={async () => {
               if (!shop || sharingAction) return;
+              if (!whatsappEnabled) {
+                setFormError(FEATURE_DISABLED_MESSAGE);
+                return;
+              }
               setSharingAction('share');
               setShareNotice(null);
               setFormError(null);
@@ -761,6 +773,10 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
             disabled={sharingAction !== null}
             onClick={async () => {
               if (!shop || sharingAction) return;
+              if (!whatsappEnabled) {
+                setFormError(FEATURE_DISABLED_MESSAGE);
+                return;
+              }
               setSharingAction('whatsapp');
               setShareNotice(null);
               setFormError(null);
@@ -821,7 +837,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
           </button>
         </div>
       )}
-      {onScan && !draft?.items?.length && (
+      {onScan && ocrEnabled && !draft?.items?.length && (
         <button type="button" onClick={onScan} className="w-full h-[44px] rounded-[10px] border-2 border-indigo-300 bg-indigo-50 text-indigo-800 text-base font-bold flex items-center justify-center gap-2">
           <Camera className="w-5 h-5" /> {t('scan_bill')}
         </button>
@@ -834,7 +850,13 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
             const { icon: Icon, on } = KIND_UI[k];
             const testId = k === 'JOB_WORK' ? 'bill-kind-jobwork' : `bill-kind-${k.toLowerCase()}`;
             return (
-              <button key={k} type="button" data-testid={testId} onClick={() => switchKind(k)}
+              <button key={k} type="button" data-testid={testId} onClick={() => {
+                if (k === 'JOB_WORK' && !jobWorkEnabled) {
+                  setFormError(FEATURE_DISABLED_MESSAGE);
+                  return;
+                }
+                switchKind(k);
+              }}
                 className={`min-h-[56px] rounded-2xl border-2 p-2 flex flex-col items-center justify-center gap-1 transition-all min-w-0 ${
                   kind === k ? on : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}>

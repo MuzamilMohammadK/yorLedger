@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { AdminRole, ADMIN_ROLE_LABEL } from '@yorbalance/shared';
 import { adminApi, AdminAlertNotification } from '../../lib/adminApi';
+import { useBackHandler } from '../../context/BackNavigationContext';
+import { ConnectionState, subscribeConnectionState } from '../../lib/firestoreDiagnostics';
 
 export type AdminNavKey =
   | 'overview'
@@ -80,8 +82,16 @@ export const AdminLayout: React.FC<Props> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [notifications, setNotifications] = useState<AdminAlertNotification[]>([]);
+  const [connState, setConnState] = useState<ConnectionState>('online');
 
-  useEffect(() => adminApi.watchNotifications(setNotifications), []);
+  useBackHandler(mobileMenuOpen, () => setMobileMenuOpen(false), 'overlay');
+  useBackHandler(bellOpen, () => setBellOpen(false), 'overlay');
+
+  useEffect(() => subscribeConnectionState(setConnState), []);
+  useEffect(() => {
+    if (!userEmail) return;
+    return adminApi.watchNotifications(setNotifications);
+  }, [userEmail]);
 
   const unreadCount = notifications.filter(n => !n.read).length;
 
@@ -177,6 +187,17 @@ export const AdminLayout: React.FC<Props> = ({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            {connState !== 'online' && (
+              <span
+                role="status"
+                data-testid="connection-status-pill"
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                  connState === 'offline' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {connState === 'offline' ? 'Offline' : 'Reconnecting…'}
+              </span>
+            )}
             {adminRole && (
               <span className="hidden sm:inline-flex px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 text-xs font-bold">
                 {ROLE_LABEL[adminRole]}

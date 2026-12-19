@@ -11,6 +11,7 @@ import {
 import { auth, db } from '../firebase';
 import { AppError, toIso } from './util';
 import { resolveAdminRole } from '../adminAccess';
+import { isTransientFirestoreError, reportListenerConnected, reportListenerError } from '../firestoreDiagnostics';
 
 const shopRef = (id: string) => doc(db, 'shops', id);
 const documentRef = (shopId: string, type: ShopDocumentType) => doc(db, 'shops', shopId, 'documents', type);
@@ -34,6 +35,22 @@ export function shopFromDoc(id: string, d: Record<string, any>): Shop {
     document_name: null,
     verified_at: toIso(d.verified_at),
     verified_by: d.verified_by ?? null,
+    rejection_reason: d.rejection_reason ?? null,
+    suspension_reason: d.suspension_reason ?? null,
+    rejected_by: d.rejected_by ?? null,
+    rejected_at: toIso(d.rejected_at),
+    suspended_by: d.suspended_by ?? null,
+    suspended_at: toIso(d.suspended_at),
+    suspension_effective_date: d.suspension_effective_date ?? null,
+    suspension_expiry_date: d.suspension_expiry_date ?? null,
+    approved_by: d.approved_by ?? null,
+    approved_at: toIso(d.approved_at),
+    is_test_shop: Boolean(d.is_test_shop),
+    plan: d.plan ?? 'FREE',
+    subscription: d.subscription ?? null,
+    feature_entitlements: d.feature_entitlements ?? null,
+    feature_overrides: d.feature_overrides ?? null,
+    feature_flags: d.feature_flags ?? null,
     created_at: toIso(d.created_at) ?? new Date().toISOString(),
     updated_at: toIso(d.updated_at) ?? new Date().toISOString()
   };
@@ -97,13 +114,19 @@ export async function getMe(): Promise<UserSession | null> {
 
 /** Live shop status, so approval/rejection appears instantly without reload. */
 export function watchShop(shopId: string, cb: (shop: Shop | null) => void): Unsubscribe {
+  if (!auth.currentUser || !shopId) return () => undefined;
   return onSnapshot(
     shopRef(shopId),
-    s => cb(s.exists() ? shopFromDoc(s.id, s.data()) : null),
+    s => {
+      reportListenerConnected();
+      cb(s.exists() ? shopFromDoc(s.id, s.data()) : null);
+    },
     err => {
       if (err?.code === 'permission-denied' && !auth.currentUser) return;
-      console.warn('watchShop listener error:', err);
-      cb(null);
+      reportListenerError(err, 'watchShop');
+      if (!isTransientFirestoreError(err)) {
+        cb(null);
+      }
     }
   );
 }
@@ -332,13 +355,22 @@ export interface AdminNotification {
 
 /** Admin inbox: new and resubmitted shop registrations, live (§16 event 1). */
 export function watchAdminNotifications(cb: (items: AdminNotification[]) => void): Unsubscribe {
+  if (!auth.currentUser) return () => undefined;
   return onSnapshot(
     query(collection(db, 'adminNotifications'), orderBy('created_at', 'desc'), limit(50)),
-    snap => cb(snap.docs.map(d => ({
-      id: d.id, kind: d.data().kind, shop_id: d.data().shop_id, shop_name: d.data().shop_name,
-      read: !!d.data().read_at, created_at: toIso(d.data().created_at) ?? ''
-    }))),
-    () => cb([])
+    snap => {
+      reportListenerConnected();
+      cb(snap.docs.map(d => ({
+        id: d.id, kind: d.data().kind, shop_id: d.data().shop_id, shop_name: d.data().shop_name,
+        read: !!d.data().read_at, created_at: toIso(d.data().created_at) ?? ''
+      })));
+    },
+    err => {
+      reportListenerError(err, 'watchAdminNotifications');
+      if (!isTransientFirestoreError(err)) {
+        cb([]);
+      }
+    }
   );
 }
 

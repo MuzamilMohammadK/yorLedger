@@ -64,6 +64,14 @@ service cloud.firestore {
     function approvedOwner(shopId) {
       return ownsShop(shopId) && shopDoc(shopId).data.get('status', '') == 'APPROVED';
     }
+    function isTestShop(shopId) { return shopDoc(shopId).data.get('is_test_shop', false) == true; }
+    function shopHasFeature(shopId, featureId) {
+      return isTestShop(shopId) || (
+        shopDoc(shopId).data.get('subscription', {}).get('subscription_status', 'ACTIVE') in ['ACTIVE', 'TRIAL']
+        && shopDoc(shopId).data.get('feature_entitlements', {}).get(featureId, {}).get('effective_enabled',
+             shopDoc(shopId).data.get('feature_flags', {}).get(featureId, true)) == true
+      );
+    }
     function unchanged(keys) {
       return resource != null && !request.resource.data.diff(resource.data).affectedKeys().hasAny(keys);
     }
@@ -128,15 +136,15 @@ service cloud.firestore {
 
       allow update: if
         // Admin decision & metadata (super_admin / support only, never viewer).
-        (isSupportOrAbove() && onlyChanges(['status', 'verified_at', 'verified_by', 'rejection_reason', 'suspension_reason', 'updated_at', 'is_test_shop', 'admin_notes', 'feature_flags', 'plan'])
+        (isSupportOrAbove() && onlyChanges(['status', 'verified_at', 'verified_by', 'approved_by', 'approved_at', 'rejection_reason', 'rejected_by', 'rejected_at', 'suspension_reason', 'suspended_by', 'suspended_at', 'suspension_effective_date', 'suspension_expiry_date', 'updated_at', 'updated_by', 'is_test_shop', 'admin_notes', 'feature_flags', 'feature_entitlements', 'feature_overrides', 'plan', 'subscription'])
           && request.resource.data.status in ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'])
         // Rejected owner corrects details and resubmits -> back to PENDING.
         || (ownsShop(shopId) && resource.data.status == 'REJECTED'
           && request.resource.data.status == 'PENDING'
-          && unchanged(['owner_uid', 'verified_at', 'verified_by']))
+          && unchanged(['owner_uid', 'verified_at', 'verified_by', 'subscription', 'feature_entitlements', 'feature_overrides', 'feature_flags', 'plan', 'admin_notes', 'is_test_shop', 'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'suspended_by', 'suspended_at', 'suspension_effective_date', 'suspension_expiry_date']))
         // Approved owner edits non-identity settings. GSTIN / legal name changes need re-review.
         || (approvedOwner(shopId)
-          && unchanged(['owner_uid', 'status', 'verified_at', 'verified_by', 'gstin', 'name', 'state_code'])
+          && unchanged(['owner_uid', 'status', 'verified_at', 'verified_by', 'gstin', 'name', 'state_code', 'subscription', 'feature_entitlements', 'feature_overrides', 'feature_flags', 'plan', 'admin_notes', 'is_test_shop', 'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'suspended_by', 'suspended_at', 'suspension_effective_date', 'suspension_expiry_date'])
           && request.resource.data.default_gst_bp is int
           && request.resource.data.default_gst_bp >= 0 && request.resource.data.default_gst_bp <= 2800);
       allow delete: if false;
@@ -188,6 +196,7 @@ service cloud.firestore {
 
         allow create: if approvedOwner(shopId)
           && request.resource.data.kind in ['SALE', 'PURCHASE', 'JOB_WORK']
+          && (request.resource.data.kind != 'JOB_WORK' || shopHasFeature(shopId, 'job_work_billing'))
           && request.resource.data.invoice_no is int && request.resource.data.invoice_no > 0
           && request.resource.data.tax_mode in ['INTRA', 'INTER']
           && request.resource.data.gst_bp is int
@@ -355,19 +364,24 @@ service cloud.firestore {
 
       // ---------- stock & production ----------
       match /stockMovements/{id} {
-        allow read, write: if approvedOwner(shopId);
+        allow read: if approvedOwner(shopId);
+        allow write: if approvedOwner(shopId) && shopHasFeature(shopId, 'stock_management');
       }
       match /stockCounts/{id} {
-        allow read, write: if approvedOwner(shopId);
+        allow read: if approvedOwner(shopId) && shopHasFeature(shopId, 'stock_tally');
+        allow write: if approvedOwner(shopId) && shopHasFeature(shopId, 'stock_tally');
       }
       match /stockItems/{id} {
-        allow read, write: if approvedOwner(shopId);
+        allow read: if approvedOwner(shopId);
+        allow write: if approvedOwner(shopId) && shopHasFeature(shopId, 'stock_management');
       }
       match /polishing/{id} {
-        allow read, write: if approvedOwner(shopId);
+        allow read: if approvedOwner(shopId);
+        allow write: if approvedOwner(shopId) && shopHasFeature(shopId, 'stock_management');
       }
       match /polishPayments/{id} {
-        allow read, write: if approvedOwner(shopId);
+        allow read: if approvedOwner(shopId);
+        allow write: if approvedOwner(shopId) && shopHasFeature(shopId, 'stock_management');
       }
       match /return_series/{id} {
         allow read: if approvedOwner(shopId);
@@ -418,6 +432,11 @@ service cloud.firestore {
     match /adminStats/{id} {
       allow read: if isAdmin();
       allow write: if isSupportOrAbove();
+    }
+    match /adminShopMeta/{shopId} {
+      allow read: if isAdmin();
+      allow create, update: if isSupportOrAbove();
+      allow delete: if false;
     }
     match /adminHealth/{id} {
       allow read: if isAdmin();

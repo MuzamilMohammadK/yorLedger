@@ -14,6 +14,7 @@ import {
   limit,
   where,
   writeBatch,
+  runTransaction,
   Unsubscribe
 } from 'firebase/firestore';
 import {
@@ -32,14 +33,27 @@ import {
   AdminShopSummary,
   AdminUsageSnapshot,
   AdminUserSummary,
+  BillingPeriod,
+  FeatureEntitlementState,
+  FeatureId,
+  FEATURE_IDS,
+  PlanId,
+  ShopSubscription,
+  SubscriptionStatus,
+  UsageLimits,
+  buildDefaultSubscription,
+  computeFeatureEntitlements,
+  entitlementsToFlags,
   maskGstin,
   maskPhone,
+  normalizePlanId,
   validateGSTIN
 } from '@yorbalance/shared';
 import { auth, db, functions } from './firebase';
 import { addFeedbackReply, mapFeedbackDoc } from './feedback';
 import { todayIST, toIso } from './data/util';
 import { resolveAdminRole } from './adminAccess';
+import { isTransientFirestoreError, reportListenerConnected, reportListenerError } from './firestoreDiagnostics';
 
 const USE_CLOUD_FUNCTIONS = import.meta.env.VITE_ENABLE_FUNCTIONS === 'true';
 
@@ -244,11 +258,37 @@ export const adminApi = {
     const gstin = String(x.gstin ?? '').trim().toUpperCase();
     const gv = validateGSTIN(gstin);
 
-    const [dupSnap, docsSnap, verifSnap] = await Promise.all([
+    const [dupSnap, docsSnap, verifSnap, metaSnap, billsSnap, partiesSnap, stockSnap] = await Promise.all([
       gstin ? getDocs(query(collection(db, 'shops'), where('gstin', '==', gstin))) : Promise.resolve(null),
       getDocs(collection(db, 'shops', payload.shopId, 'documents')),
-      getDocs(query(collection(db, 'shops', payload.shopId, 'verifications'), orderBy('decided_at', 'desc')))
+      getDocs(query(collection(db, 'shops', payload.shopId, 'verifications'), orderBy('decided_at', 'desc'))),
+      getDoc(doc(db, 'adminShopMeta', payload.shopId)).catch(() => null),
+      getDocs(collection(db, 'shops', payload.shopId, 'bills')).catch(() => null),
+      getDocs(collection(db, 'shops', payload.shopId, 'parties')).catch(() => null),
+      getDocs(collection(db, 'shops', payload.shopId, 'stockMovements')).catch(() => null)
     ]);
+
+    const planId = normalizePlanId(x.subscription?.plan_id ?? x.plan);
+    const subscription = buildDefaultSubscription(planId, {
+      ...(x.subscription ?? {}),
+      plan_id: planId,
+      updated_at: toIso(x.subscription?.updated_at) ?? toIso(x.updated_at),
+      updated_by: x.subscription?.updated_by ?? x.updated_by ?? null
+    });
+    const isTestShop = Boolean(x.is_test_shop);
+    const rawOverrides = (x.feature_overrides ?? {}) as Partial<Record<FeatureId, boolean | null>>;
+    const feature_entitlements = computeFeatureEntitlements(
+      planId,
+      rawOverrides,
+      x.feature_entitlements as Partial<Record<FeatureId, FeatureEntitlementState>> | undefined,
+      undefined,
+      undefined,
+      isTestShop
+    );
+    const feature_flags = entitlementsToFlags(feature_entitlements);
+    const adminNotes = metaSnap && metaSnap.exists()
+      ? (metaSnap.data()?.admin_notes ?? null)
+      : (x.admin_notes ?? null);
 
     return {
       id: sSnap.id,
@@ -267,17 +307,32 @@ export const adminApi = {
       gstin_valid: gv.valid,
       gstin_error: gv.error ?? null,
       duplicate_gstin: (dupSnap?.size ?? 0) > 1,
-      plan: String(x.plan ?? 'FREE'),
+      plan: planId,
+      subscription,
       rejection_reason: x.rejection_reason ?? null,
       suspension_reason: x.suspension_reason ?? null,
-      admin_notes: x.admin_notes ?? null,
-      feature_flags: (x.feature_flags as Record<string, boolean>) ?? {},
+      rejected_by: x.rejected_by ?? null,
+      rejected_at: toIso(x.rejected_at),
+      suspended_by: x.suspended_by ?? null,
+      suspended_at: toIso(x.suspended_at),
+      suspension_effective_date: x.suspension_effective_date ?? null,
+      suspension_expiry_date: x.suspension_expiry_date ?? null,
+      approved_by: x.approved_by ?? null,
+      approved_at: toIso(x.approved_at),
+      admin_notes: adminNotes,
+      feature_entitlements,
+      feature_overrides: (x.feature_overrides as Partial<Record<FeatureId, boolean>>) ?? {},
+      feature_flags,
       created_at: toIso(x.created_at) ?? new Date().toISOString(),
       updated_at: toIso(x.updated_at) ?? new Date().toISOString(),
       last_active_at: toIso(x.last_active_at),
       verified_at: toIso(x.verified_at),
       verified_by: x.verified_by ?? null,
-      counts: { bills: 0, parties: 0, items: 0 },
+      counts: {
+        bills: billsSnap ? billsSnap.docs.filter(d => !d.data().deleted_at).length : 0,
+        parties: partiesSnap ? partiesSnap.docs.filter(d => !d.data().deleted_at).length : 0,
+        items: stockSnap ? stockSnap.docs.filter(d => d.data().status !== 'VOID').length : 0
+      },
       documents: docsSnap.docs.map(d => {
         const xd = d.data();
         return {
@@ -310,10 +365,11 @@ export const adminApi = {
     if (!sSnap.exists()) throw new Error('Shop not found');
     const d = sSnap.data();
     await logAudit({
-      action: 'REVEAL_SENSITIVE',
+      action: 'SENSITIVE_DATA_REVEALED',
       targetShopId: payload.shopId,
       targetShopName: String(d.name ?? ''),
-      reason: 'Admin revealed masked phone and GSTIN'
+      reason: 'Admin revealed masked phone and GSTIN',
+      meta: { fields: ['phone', 'gstin'] }
     });
     return { phone: String(d.phone ?? ''), gstin: String(d.gstin ?? '') };
   },
@@ -340,11 +396,19 @@ export const adminApi = {
     return { ok: true };
   },
 
-  decideShop: async (payload: { shopId: string; decision: 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'REACTIVATED'; reason?: string }) => {
+  decideShop: async (payload: {
+    shopId: string;
+    decision: 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'REACTIVATED';
+    reason?: string;
+    notes?: string | null;
+    effective_date?: string | null;
+    expiry_date?: string | null;
+  }) => {
     if (USE_CLOUD_FUNCTIONS) return fn<typeof payload, { ok: boolean; status: string }>('adminDecideShop')(payload);
     const actor = await getAdminActor();
     if (actor.role === 'viewer') throw new Error('Viewer role cannot decide shop status');
-    if ((payload.decision === 'REJECTED' || payload.decision === 'SUSPENDED') && !payload.reason?.trim()) {
+    const cleanReason = payload.reason?.trim() || '';
+    if ((payload.decision === 'REJECTED' || payload.decision === 'SUSPENDED') && !cleanReason) {
       throw new Error('A reason is required for this action');
     }
 
@@ -352,30 +416,70 @@ export const adminApi = {
     const sSnap = await getDoc(sRef);
     if (!sSnap.exists()) throw new Error('Shop not found');
     const d = sSnap.data();
+    const prevStatus = String(d.status ?? 'PENDING');
     const nextStatus = payload.decision === 'REACTIVATED' ? 'APPROVED' : payload.decision;
 
-    const batch = writeBatch(db);
-    batch.update(sRef, {
+    if (payload.decision === 'APPROVED' && prevStatus === 'APPROVED') {
+      throw new Error('This shop is already approved');
+    }
+    if (payload.decision === 'REJECTED' && prevStatus === 'REJECTED') {
+      throw new Error('This shop is already rejected');
+    }
+    if (payload.decision === 'SUSPENDED' && prevStatus === 'SUSPENDED') {
+      throw new Error('This shop is already suspended');
+    }
+
+    const actorId = actor.email || actor.uid;
+    const shopPatch: Record<string, unknown> = {
       status: nextStatus,
       verified_at: nextStatus === 'APPROVED' ? serverTimestamp() : d.verified_at ?? null,
-      verified_by: actor.email || actor.uid,
-      rejection_reason: payload.decision === 'REJECTED' ? payload.reason!.trim() : null,
-      suspension_reason: payload.decision === 'SUSPENDED' ? payload.reason!.trim() : null,
-      updated_at: serverTimestamp()
-    });
+      verified_by: actorId,
+      updated_at: serverTimestamp(),
+      updated_by: actorId
+    };
+
+    if (payload.decision === 'APPROVED' || payload.decision === 'REACTIVATED') {
+      shopPatch.approved_by = actorId;
+      shopPatch.approved_at = serverTimestamp();
+      shopPatch.rejection_reason = null;
+      shopPatch.suspension_reason = null;
+      shopPatch.suspension_expiry_date = null;
+    } else if (payload.decision === 'REJECTED') {
+      shopPatch.rejection_reason = cleanReason;
+      shopPatch.rejected_by = actorId;
+      shopPatch.rejected_at = serverTimestamp();
+      shopPatch.suspension_reason = null;
+    } else if (payload.decision === 'SUSPENDED') {
+      shopPatch.suspension_reason = cleanReason;
+      shopPatch.suspended_by = actorId;
+      shopPatch.suspended_at = serverTimestamp();
+      shopPatch.suspension_effective_date = payload.effective_date || todayIST();
+      shopPatch.suspension_expiry_date = payload.expiry_date || null;
+      shopPatch.rejection_reason = null;
+    }
+
+    const batch = writeBatch(db);
+    batch.update(sRef, shopPatch);
     batch.set(doc(collection(db, 'shops', payload.shopId, 'verifications')), {
       submitted_details: { name: d.name, gstin: maskGstin(d.gstin), owner_name: d.owner_name },
       decision: payload.decision,
-      reason: payload.reason?.trim() || null,
-      decided_by: actor.email || actor.uid,
+      reason: cleanReason || null,
+      decided_by: actorId,
       decided_at: serverTimestamp()
     });
+    if (payload.notes?.trim()) {
+      batch.set(
+        doc(db, 'adminShopMeta', payload.shopId),
+        { admin_notes: payload.notes.trim(), updated_at: serverTimestamp(), updated_by: actorId },
+        { merge: true }
+      );
+    }
     if (d.owner_uid) {
-      const notifId = `shop_${payload.shopId}_${payload.decision}`;
+      const notifId = `shop_${payload.shopId}_${payload.decision}_${Date.now()}`;
       batch.set(doc(db, 'users', d.owner_uid, 'notifications', notifId), {
         kind: `SHOP_${payload.decision}`,
         event_key: notifId,
-        payload: { shop_id: payload.shopId, shop_name: d.name, reason: payload.reason?.trim() || null },
+        payload: { shop_id: payload.shopId, shop_name: d.name, reason: cleanReason || null },
         read_at: null,
         dismissed_at: null,
         created_at: serverTimestamp()
@@ -387,33 +491,363 @@ export const adminApi = {
       action: `SHOP_${payload.decision}`,
       targetShopId: payload.shopId,
       targetShopName: String(d.name ?? ''),
-      reason: payload.reason?.trim() || null
+      reason: cleanReason || null,
+      meta: {
+        previous_values: { status: prevStatus },
+        new_values: {
+          status: nextStatus,
+          ...(payload.effective_date ? { effective_date: payload.effective_date } : {}),
+          ...(payload.expiry_date ? { expiry_date: payload.expiry_date } : {})
+        }
+      }
     });
     return { ok: true, status: nextStatus };
   },
 
-  updateShopMeta: async (payload: { shopId: string; is_test_shop?: boolean; admin_notes?: string | null; feature_flags?: Record<string, boolean>; plan?: string }) => {
-    if (USE_CLOUD_FUNCTIONS) return fn<typeof payload, { ok: boolean }>('adminUpdateShopMeta')(payload);
+  setFeatureEntitlement: async (payload: {
+    shopId: string;
+    featureId: FeatureId;
+    override: boolean | null;
+    reason?: string | null;
+  }): Promise<{
+    ok: boolean;
+    feature_id: FeatureId;
+    feature_overrides: Partial<Record<FeatureId, boolean>>;
+    feature_entitlements: Record<FeatureId, FeatureEntitlementState>;
+    feature_flags: Record<FeatureId, boolean>;
+  }> => {
+    if (USE_CLOUD_FUNCTIONS) {
+      return fn<typeof payload, any>('updateShopFeatureEntitlement')(payload);
+    }
     const actor = await getAdminActor();
-    if (actor.role === 'viewer') throw new Error('Viewer role cannot edit shop metadata');
-    const sRef = doc(db, 'shops', payload.shopId);
-    const sSnap = await getDoc(sRef);
-    if (!sSnap.exists()) throw new Error('Shop not found');
+    if (actor.role === 'viewer') throw new Error('Viewer role cannot edit feature entitlements');
+    if (!FEATURE_IDS.includes(payload.featureId)) {
+      throw new Error(`Invalid feature identifier: ${payload.featureId}`);
+    }
+    if (payload.override !== null && typeof payload.override !== 'boolean') {
+      throw new Error('Feature override must be true, false, or null');
+    }
 
-    const patch: Record<string, unknown> = { updated_at: serverTimestamp() };
-    if (typeof payload.is_test_shop === 'boolean') patch.is_test_shop = payload.is_test_shop;
-    if (payload.admin_notes !== undefined) patch.admin_notes = payload.admin_notes?.trim() || null;
-    if (payload.feature_flags !== undefined) patch.feature_flags = payload.feature_flags;
-    if (payload.plan !== undefined) patch.plan = payload.plan;
-    await updateDoc(sRef, patch);
+    const actorId = actor.email || actor.uid;
+    const nowIso = new Date().toISOString();
+    const sRef = doc(db, 'shops', payload.shopId);
+
+    const txRes = await runTransaction(db, async tx => {
+      const sSnap = await tx.get(sRef);
+      if (!sSnap.exists()) throw new Error('Shop not found');
+      const cur = sSnap.data();
+      const isTestShop = Boolean(cur.is_test_shop);
+      const planId = normalizePlanId(cur.subscription?.plan_id ?? cur.plan);
+
+      const prevOverrides = (cur.feature_overrides ?? {}) as Partial<Record<FeatureId, boolean>>;
+      const nextOverridesInput: Partial<Record<FeatureId, boolean | null>> = {
+        ...prevOverrides,
+        [payload.featureId]: payload.override
+      };
+      const storedOverrides: Partial<Record<FeatureId, boolean>> = {};
+      for (const fid of FEATURE_IDS) {
+        if (typeof nextOverridesInput[fid] === 'boolean') {
+          storedOverrides[fid] = nextOverridesInput[fid] as boolean;
+        }
+      }
+
+      const prevEntitlements = computeFeatureEntitlements(
+        planId,
+        prevOverrides,
+        cur.feature_entitlements as Partial<Record<FeatureId, FeatureEntitlementState>> | undefined,
+        undefined,
+        undefined,
+        isTestShop
+      );
+      const nextEntitlements = computeFeatureEntitlements(
+        planId,
+        nextOverridesInput,
+        prevEntitlements,
+        actorId,
+        nowIso,
+        isTestShop
+      );
+      const nextFlags = entitlementsToFlags(nextEntitlements);
+
+      tx.update(sRef, {
+        feature_overrides: storedOverrides,
+        feature_entitlements: nextEntitlements,
+        feature_flags: nextFlags,
+        updated_at: serverTimestamp(),
+        updated_by: actorId
+      });
+
+      return {
+        shopName: String(cur.name ?? ''),
+        prevState: prevEntitlements[payload.featureId],
+        nextState: nextEntitlements[payload.featureId],
+        storedOverrides,
+        nextEntitlements,
+        nextFlags
+      };
+    });
+
+    const action =
+      payload.override === null
+        ? 'FEATURE_OVERRIDE_CHANGED'
+        : txRes.nextState.effective_enabled
+        ? 'FEATURE_ENABLED'
+        : 'FEATURE_DISABLED';
 
     await logAudit({
-      action: 'SHOP_META_UPDATED',
+      action,
       targetShopId: payload.shopId,
-      targetShopName: String(sSnap.data()?.name ?? ''),
-      reason: 'Updated shop metadata / flags / notes'
+      targetShopName: txRes.shopName,
+      reason:
+        payload.reason?.trim() ||
+        (payload.override === null
+          ? `Reset ${payload.featureId} to plan default`
+          : `${payload.override ? 'Enabled' : 'Disabled'} ${payload.featureId}`),
+      meta: {
+        feature_id: payload.featureId,
+        previous_values: {
+          admin_override: txRes.prevState.admin_override,
+          effective_enabled: txRes.prevState.effective_enabled
+        },
+        new_values: {
+          admin_override: txRes.nextState.admin_override,
+          effective_enabled: txRes.nextState.effective_enabled
+        }
+      }
     });
+
+    return {
+      ok: true,
+      feature_id: payload.featureId,
+      feature_overrides: txRes.storedOverrides,
+      feature_entitlements: txRes.nextEntitlements,
+      feature_flags: txRes.nextFlags
+    };
+  },
+
+  updateShopSettings: async (payload: {
+    shopId: string;
+    is_test_shop?: boolean;
+    admin_notes?: string | null;
+    plan?: PlanId | string;
+    subscription?: Partial<ShopSubscription> & {
+      plan_id?: PlanId;
+      billing_period?: BillingPeriod;
+      subscription_status?: SubscriptionStatus;
+      usage_limits?: UsageLimits;
+    };
+    feature_overrides?: Partial<Record<FeatureId, boolean | null>>;
+    reason?: string | null;
+  }) => {
+    if (USE_CLOUD_FUNCTIONS) {
+      return fn<{
+        shopId: string;
+        subscription?: typeof payload.subscription;
+        featureOverrides?: typeof payload.feature_overrides;
+        isTestShop?: boolean;
+        adminNotes?: string | null;
+        reason?: string | null;
+      }, { ok: boolean }>('updateShopConfiguration')({
+        shopId: payload.shopId,
+        subscription: payload.subscription,
+        featureOverrides: payload.feature_overrides,
+        isTestShop: payload.is_test_shop,
+        adminNotes: payload.admin_notes,
+        reason: payload.reason
+      });
+    }
+    const actor = await getAdminActor();
+    if (actor.role === 'viewer') throw new Error('Viewer role cannot edit shop settings');
+    const actorId = actor.email || actor.uid;
+    const nowIso = new Date().toISOString();
+
+    const sRef = doc(db, 'shops', payload.shopId);
+    const metaRef = doc(db, 'adminShopMeta', payload.shopId);
+
+    const txResult = await runTransaction(db, async tx => {
+      const sSnap = await tx.get(sRef);
+      if (!sSnap.exists()) throw new Error('Shop not found');
+      const cur = sSnap.data();
+
+      const prevTestShop = Boolean(cur.is_test_shop);
+      const nextTestShop = typeof payload.is_test_shop === 'boolean' ? payload.is_test_shop : prevTestShop;
+      const prevPlan = normalizePlanId(cur.subscription?.plan_id ?? cur.plan);
+      const nextPlan = normalizePlanId(payload.subscription?.plan_id ?? payload.plan ?? prevPlan);
+
+      const prevEntitlements = computeFeatureEntitlements(
+        prevPlan,
+        (cur.feature_overrides ?? {}) as Partial<Record<FeatureId, boolean | null>>,
+        cur.feature_entitlements as Partial<Record<FeatureId, FeatureEntitlementState>> | undefined,
+        undefined,
+        undefined,
+        prevTestShop
+      );
+
+      const nextOverridesInput: Partial<Record<FeatureId, boolean | null>> =
+        payload.feature_overrides !== undefined
+          ? payload.feature_overrides
+          : ((cur.feature_overrides ?? {}) as Partial<Record<FeatureId, boolean | null>>);
+
+      const storedOverrides: Partial<Record<FeatureId, boolean>> = {};
+      for (const fid of FEATURE_IDS) {
+        const val = nextOverridesInput[fid];
+        if (typeof val === 'boolean') storedOverrides[fid] = val;
+      }
+
+      const nextEntitlements = computeFeatureEntitlements(
+        nextPlan,
+        nextOverridesInput,
+        prevEntitlements,
+        actorId,
+        nowIso,
+        nextTestShop
+      );
+      const nextFlags = entitlementsToFlags(nextEntitlements);
+
+      const prevSubscription = buildDefaultSubscription(prevPlan, cur.subscription ?? undefined);
+      const nextSubscription = buildDefaultSubscription(nextPlan, {
+        ...(cur.subscription ?? {}),
+        ...(payload.subscription ?? {}),
+        plan_id: nextPlan,
+        manually_assigned: true,
+        updated_at: nowIso,
+        updated_by: actorId
+      });
+
+      const shopPatch: Record<string, unknown> = {
+        plan: nextPlan,
+        subscription: nextSubscription,
+        feature_overrides: storedOverrides,
+        feature_entitlements: nextEntitlements,
+        feature_flags: nextFlags,
+        updated_at: serverTimestamp(),
+        updated_by: actorId
+      };
+      if (typeof payload.is_test_shop === 'boolean') {
+        shopPatch.is_test_shop = payload.is_test_shop;
+      }
+
+      tx.update(sRef, shopPatch);
+      if (payload.admin_notes !== undefined) {
+        tx.set(
+          metaRef,
+          {
+            admin_notes: payload.admin_notes?.trim() || null,
+            updated_at: serverTimestamp(),
+            updated_by: actorId
+          },
+          { merge: true }
+        );
+      }
+
+      return {
+        shopName: String(cur.name ?? ''),
+        prevPlan,
+        nextPlan,
+        prevTestShop,
+        nextTestShop,
+        prevSubscription,
+        nextSubscription,
+        prevOverrides: (cur.feature_overrides ?? {}) as Partial<Record<FeatureId, boolean>>,
+        storedOverrides,
+        prevEntitlements,
+        nextEntitlements
+      };
+    });
+
+    const changedFeatureOverrides: Record<string, { from: boolean | null; to: boolean | null }> = {};
+    for (const fid of FEATURE_IDS) {
+      const fromVal = typeof txResult.prevOverrides[fid] === 'boolean' ? txResult.prevOverrides[fid]! : null;
+      const toVal = typeof txResult.storedOverrides[fid] === 'boolean' ? txResult.storedOverrides[fid]! : null;
+      if (fromVal !== toVal) {
+        changedFeatureOverrides[fid] = { from: fromVal, to: toVal };
+      }
+    }
+
+    const auditTasks: Promise<void>[] = [];
+    if (txResult.prevPlan !== txResult.nextPlan) {
+      auditTasks.push(
+        logAudit({
+          action: 'PLAN_CHANGED',
+          targetShopId: payload.shopId,
+          targetShopName: txResult.shopName,
+          reason: payload.reason?.trim() || `Plan changed from ${txResult.prevPlan} to ${txResult.nextPlan}`,
+          meta: {
+            previous_values: { plan: txResult.prevPlan },
+            new_values: { plan: txResult.nextPlan }
+          }
+        })
+      );
+    }
+
+    for (const fid of FEATURE_IDS) {
+      const prevF = txResult.prevEntitlements[fid];
+      const nextF = txResult.nextEntitlements[fid];
+      if (prevF.effective_enabled !== nextF.effective_enabled) {
+        auditTasks.push(
+          logAudit({
+            action: nextF.effective_enabled ? 'FEATURE_ENABLED' : 'FEATURE_DISABLED',
+            targetShopId: payload.shopId,
+            targetShopName: txResult.shopName,
+            reason: payload.reason?.trim() || `Feature ${fid} ${nextF.effective_enabled ? 'enabled' : 'disabled'}`,
+            meta: {
+              feature_id: fid,
+              previous_values: { effective_enabled: prevF.effective_enabled, admin_override: prevF.admin_override },
+              new_values: { effective_enabled: nextF.effective_enabled, admin_override: nextF.admin_override }
+            }
+          })
+        );
+      } else if (prevF.admin_override !== nextF.admin_override) {
+        auditTasks.push(
+          logAudit({
+            action: 'FEATURE_OVERRIDE_CHANGED',
+            targetShopId: payload.shopId,
+            targetShopName: txResult.shopName,
+            reason: payload.reason?.trim() || `Override updated for ${fid}`,
+            meta: {
+              feature_id: fid,
+              previous_values: { admin_override: prevF.admin_override },
+              new_values: { admin_override: nextF.admin_override }
+            }
+          })
+        );
+      }
+    }
+
+    auditTasks.push(
+      logAudit({
+        action: 'SHOP_SETTINGS_UPDATED',
+        targetShopId: payload.shopId,
+        targetShopName: txResult.shopName,
+        reason: payload.reason?.trim() || 'Updated shop settings, subscription, or feature entitlements',
+        meta: {
+          plan: txResult.nextPlan,
+          previous_test_shop: txResult.prevTestShop,
+          new_test_shop: txResult.nextTestShop,
+          previous_subscription: txResult.prevSubscription,
+          new_subscription: txResult.nextSubscription,
+          changed_feature_overrides: changedFeatureOverrides
+        }
+      })
+    );
+    await Promise.all(auditTasks);
+
     return { ok: true };
+  },
+
+  updateShopMeta: async (payload: { shopId: string; is_test_shop?: boolean; admin_notes?: string | null; feature_flags?: Record<string, boolean>; plan?: string }) => {
+    const overrides: Partial<Record<FeatureId, boolean | null>> | undefined = payload.feature_flags
+      ? Object.fromEntries(
+          Object.entries(payload.feature_flags).filter(([k]) => FEATURE_IDS.includes(k as FeatureId))
+        )
+      : undefined;
+    return adminApi.updateShopSettings({
+      shopId: payload.shopId,
+      is_test_shop: payload.is_test_shop,
+      admin_notes: payload.admin_notes,
+      plan: payload.plan,
+      feature_overrides: overrides
+    });
   },
 
   listAudit: async (payload?: { action?: string; search?: string; from?: string; to?: string; limitCount?: number }): Promise<{ records: AdminAuditRecord[] }> => {
@@ -897,19 +1331,29 @@ export const adminApi = {
   },
 
   // Notifications
-  watchNotifications: (cb: (items: AdminAlertNotification[]) => void): Unsubscribe =>
-    onSnapshot(
+  watchNotifications: (cb: (items: AdminAlertNotification[]) => void): Unsubscribe => {
+    if (!auth.currentUser) return () => undefined;
+    return onSnapshot(
       query(collection(db, 'adminNotifications'), orderBy('created_at', 'desc'), limit(50)),
-      snap => cb(snap.docs.map(d => ({
-        id: d.id,
-        kind: String(d.data().kind ?? ''),
-        shop_id: d.data().shop_id ?? null,
-        shop_name: String(d.data().shop_name ?? ''),
-        read: !!d.data().read_at,
-        created_at: toIso(d.data().created_at) ?? ''
-      }))),
-      () => cb([])
-    ),
+      snap => {
+        reportListenerConnected();
+        cb(snap.docs.map(d => ({
+          id: d.id,
+          kind: String(d.data().kind ?? ''),
+          shop_id: d.data().shop_id ?? null,
+          shop_name: String(d.data().shop_name ?? ''),
+          read: !!d.data().read_at,
+          created_at: toIso(d.data().created_at) ?? ''
+        })));
+      },
+      err => {
+        reportListenerError(err, 'adminNotifications');
+        if (!isTransientFirestoreError(err)) {
+          cb([]);
+        }
+      }
+    );
+  },
   markNotificationRead: async (id: string) => {
     await updateDoc(doc(db, 'adminNotifications', id), { read_at: serverTimestamp() });
   }

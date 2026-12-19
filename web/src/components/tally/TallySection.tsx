@@ -12,9 +12,11 @@ import { SalesTable } from './SalesTable';
 import { PurchasesTable } from './PurchasesTable';
 import { HsnBalanceTable } from './HsnBalanceTable';
 import { PolishPanel } from './PolishPanel';
+import { FeatureBlockedNotice, useFeature } from '../ui/FeatureGate';
 
 export const TallySection: React.FC = () => {
   const { shop } = useAuth();
+  const canAccessTally = useFeature('stock_tally');
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [tick, setTick] = useState(0);
@@ -42,8 +44,14 @@ export const TallySection: React.FC = () => {
   };
 
   const key = JSON.stringify(filter);
-  const { data: tally, error } = useLive(() => api.getTally(filter), [key, tick]);
-  const { data: partiesData } = useLive(() => api.getParties(), [tick]);
+  const { data: tally, error } = useLive(
+    () => (canAccessTally ? api.getTally(filter) : Promise.resolve(null)),
+    [key, tick, canAccessTally]
+  );
+  const { data: partiesData } = useLive(
+    () => (canAccessTally ? api.getParties() : Promise.resolve(null)),
+    [tick, canAccessTally]
+  );
 
   const showType: TallyShowType = filter.type ?? 'ALL';
   const purchasesMode = showType === 'PURCHASES';
@@ -63,8 +71,12 @@ export const TallySection: React.FC = () => {
 
   const partyLabel = purchasesMode ? 'Supplier' : salesMode ? 'Customer' : 'Person / Party';
 
+  if (!canAccessTally) {
+    return <FeatureBlockedNotice title="Stock & Tally" />;
+  }
+
   const handleExportCsv = async () => {
-    if (!tally) return;
+    if (!canAccessTally || !tally) return;
 
     const cols = [
       { key: 'date', label: 'Date' },
@@ -108,7 +120,7 @@ export const TallySection: React.FC = () => {
   };
 
   const handleExportPdf = () => {
-    if (!tally) return;
+    if (!canAccessTally || !tally) return;
     const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
     doc.setFontSize(14);
     doc.text(`${shop?.name ?? 'YorLedger'} — Tally Summary`, 40, 40);

@@ -559,3 +559,106 @@ test('missing shop/membership docs and partial adminMembers docs deny cleanly wi
     await assertFails(env.unauthenticatedContext().firestore().collection(`shops/sA/${col}`).get());
   }
 });
+
+// ---------------- subscription, test shop, adminShopMeta & audit ----------------
+
+test('super admin can update subscription, test-shop mode, entitlements and adminShopMeta; viewer and owner cannot', async () => {
+  const sup = as('sup-1', { admin: true, adminRole: 'super_admin' });
+  const viewer = as('view-1', { admin: true, adminRole: 'viewer' });
+  const ownerA = as(A);
+
+  // Super admin updates subscription, feature_entitlements, feature_overrides, is_test_shop
+  await assertSucceeds(sup.doc('shops/sA').update({
+    plan: 'PRO',
+    is_test_shop: true,
+    subscription: { plan_id: 'PRO', subscription_status: 'ACTIVE' },
+    feature_overrides: { ocr_scan: true },
+    feature_entitlements: { ocr_scan: { effective_enabled: true } },
+    feature_flags: { ocr_scan: true },
+    updated_at: now,
+    updated_by: 'sup-1'
+  }));
+  await assertSucceeds(sup.doc('adminShopMeta/sA').set({ admin_notes: 'VIP test shop', updated_at: now, updated_by: 'sup-1' }));
+  await assertSucceeds(sup.doc('adminShopMeta/sA').get());
+
+  // Viewer can read adminShopMeta but cannot write it or update shop subscription
+  await assertSucceeds(viewer.doc('adminShopMeta/sA').get());
+  await assertFails(viewer.doc('adminShopMeta/sA').set({ admin_notes: 'hacked' }));
+  await assertFails(viewer.doc('shops/sA').update({ plan: 'FREE', is_test_shop: false, updated_at: now }));
+
+  // Owner cannot read adminShopMeta or modify subscription, test flag, entitlements, or status
+  await assertFails(ownerA.doc('adminShopMeta/sA').get());
+  await assertFails(ownerA.doc('adminShopMeta/sA').set({ admin_notes: 'self' }));
+  await assertFails(ownerA.doc('shops/sA').update({ plan: 'ENTERPRISE' }));
+  await assertFails(ownerA.doc('shops/sA').update({ subscription: { plan_id: 'ENTERPRISE' } }));
+  await assertFails(ownerA.doc('shops/sA').update({ is_test_shop: true }));
+  await assertFails(ownerA.doc('shops/sA').update({ feature_entitlements: { ocr_scan: { effective_enabled: true } } }));
+  await assertFails(ownerA.doc('shops/sA').update({ feature_overrides: { ocr_scan: true } }));
+  await assertFails(ownerA.doc('shops/sA').update({ status: 'SUSPENDED' }));
+});
+
+test('test shop bypasses feature restrictions when approved, while suspended/unapproved test shops and restricted Free shops remain blocked', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    // Normal FREE shop with stock_management and job_work_billing disabled
+    await db.doc('shops/sA').update({
+      plan: 'FREE',
+      is_test_shop: false,
+      subscription: { plan_id: 'FREE', subscription_status: 'ACTIVE' },
+      feature_entitlements: {
+        stock_management: { effective_enabled: false },
+        job_work_billing: { effective_enabled: false }
+      },
+      feature_flags: { stock_management: false, job_work_billing: false }
+    });
+    // Test shop on FREE plan with disabled flags -> test mode unlocks features
+    await db.doc('shops/sB').update({
+      plan: 'FREE',
+      is_test_shop: true,
+      subscription: { plan_id: 'FREE', subscription_status: 'EXPIRED' },
+      feature_entitlements: {
+        stock_management: { effective_enabled: false },
+        job_work_billing: { effective_enabled: false }
+      },
+      feature_flags: { stock_management: false, job_work_billing: false }
+    });
+    // Pending test shop
+    await db.doc('shops/sP').update({ is_test_shop: true });
+  });
+
+  // Normal restricted shop is blocked from stockMovements and JOB_WORK bills
+  await assertFails(as(A).doc('shops/sA/stockMovements/m1').set({ item_name: 'Silk', qty: 1 }));
+  await assertFails(as(A).doc('shops/sA/bills/jw1').set(bill('JOB_WORK', 10)));
+
+  // Approved test shop bypasses plan/feature restrictions
+  await assertSucceeds(as(B).doc('shops/sB/stockMovements/m1').set({ item_name: 'Silk', qty: 1 }));
+  await assertSucceeds(as(B).doc('shops/sB/bills/jw1').set(bill('JOB_WORK', 10)));
+
+  // Pending test shop is still blocked by approval gate
+  await assertFails(as(P).doc('shops/sP/stockMovements/m1').set({ item_name: 'Silk', qty: 1 }));
+  await assertFails(as(P).doc('shops/sP/bills/jw1').set(bill('JOB_WORK', 10)));
+
+  // Suspending test shop immediately blocks writes
+  await env.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().doc('shops/sB').update({ status: 'SUSPENDED' });
+  });
+  await assertFails(as(B).doc('shops/sB/stockMovements/m2').set({ item_name: 'Silk', qty: 1 }));
+  await assertFails(as(B).doc('shops/sB/bills/jw2').set(bill('SALE', 11)));
+});
+
+test('adminAudit is append-only for admins and inaccessible to shop owners', async () => {
+  const sup = as('sup-1', { admin: true, adminRole: 'super_admin' });
+  const ownerA = as(A);
+
+  await assertSucceeds(sup.doc('adminAudit/a1').set({
+    admin_uid: 'sup-1',
+    action: 'SHOP_SETTINGS_UPDATED',
+    target_shop_id: 'sA',
+    created_at: now
+  }));
+  await assertSucceeds(sup.doc('adminAudit/a1').get());
+  await assertFails(sup.doc('adminAudit/a1').update({ action: 'TAMPERED' }));
+  await assertFails(sup.doc('adminAudit/a1').delete());
+  await assertFails(ownerA.doc('adminAudit/a1').get());
+  await assertFails(ownerA.doc('adminAudit/a2').set({ admin_uid: A, action: 'FORGED' }));
+});

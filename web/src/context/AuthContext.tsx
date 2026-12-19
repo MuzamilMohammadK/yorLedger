@@ -59,6 +59,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clear = () => {
     shopWatch.current?.();
     shopWatch.current = null;
+    setActiveShop(null);
     setUser(null);
     setShop(null);
     setLatestVerification(null);
@@ -89,12 +90,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
         setUser(me.user);
+        setActiveShop(me.shop);
         setShop(me.shop);
         setLatestVerification(me.latest_verification ?? null);
         // Live status: approval/rejection by the admin shows up immediately.
         shopWatch.current?.();
         shopWatch.current = me.shop
           ? watchShop(me.shop.id, async s => {
+              setActiveShop(s);
               setShop(s);
               if (s) setLatestVerification(await fetchLatestVerification(s.id));
             })

@@ -8,15 +8,18 @@ import { StockTallyView } from '../components/stock/StockTallyView';
 import { PolishingView } from '../components/stock/PolishingView';
 import { StockAnalyticsView } from '../components/stock/StockAnalyticsView';
 import { TallySection } from '../components/tally/TallySection';
+import { FeatureGate, useFeature } from '../components/ui/FeatureGate';
 
 type Tab = 'hsn_tally' | 'tally' | 'polishing' | 'analytics';
 const TABS: Tab[] = ['hsn_tally', 'tally', 'polishing', 'analytics'];
 
 export const StockPage: React.FC = () => {
+  const canAccessTally = useFeature('stock_tally');
   const [params, setParams] = useSearchParams();
   const rawTab = params.get('tab');
-  const tab: Tab = TABS.includes(rawTab as Tab) ? (rawTab as Tab) : 'hsn_tally';
-  const setTab = (t: Tab) => setParams(t === 'hsn_tally' ? {} : { tab: t });
+  const defaultTab: Tab = canAccessTally ? 'hsn_tally' : 'tally';
+  const tab: Tab = TABS.includes(rawTab as Tab) ? (rawTab as Tab) : defaultTab;
+  const setTab = (t: Tab) => setParams(t === defaultTab ? {} : { tab: t });
 
   useEffect(() => {
     if (rawTab && !TABS.includes(rawTab as Tab)) setParams({}, { replace: true });
@@ -43,13 +46,14 @@ export const StockPage: React.FC = () => {
   const tally = tallyData ?? [];
 
   const tabs: Array<{ id: Tab; label: string; icon: typeof Package; count?: number }> = [
-    { id: 'hsn_tally', label: 'Tally & HSN', icon: Boxes },
+    ...(canAccessTally ? [{ id: 'hsn_tally' as Tab, label: 'Tally & HSN', icon: Boxes }] : []),
     { id: 'tally', label: 'Finished Stock', icon: Package, count: tally.length },
     { id: 'polishing', label: 'Polishing', icon: Brush, count: polishingData?.totals.pending_sarees },
     { id: 'analytics', label: 'Stock Analysis', icon: BarChart3 }
   ];
 
   return (
+    <FeatureGate feature="stock_management" title="Stock & Production">
     <div className="space-y-6">
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -106,7 +110,11 @@ export const StockPage: React.FC = () => {
       </div>
 
       <div>
-        {tab === 'hsn_tally' && <TallySection />}
+        {tab === 'hsn_tally' && (
+          <FeatureGate feature="stock_tally" title="Stock & Tally">
+            <TallySection />
+          </FeatureGate>
+        )}
 
         {tab === 'tally' && (
           <StockTallyView items={tally} onRefresh={reload} />
@@ -134,6 +142,7 @@ export const StockPage: React.FC = () => {
         )}
 
         {tab === 'analytics' && (
+          <FeatureGate feature="advanced_analytics" title="Stock Analysis">
           <StockAnalyticsView
             analysis={
               analysisData ?? {
@@ -150,8 +159,10 @@ export const StockPage: React.FC = () => {
             filter={dateFilter}
             onFilterChange={setDateFilter}
           />
+          </FeatureGate>
         )}
       </div>
     </div>
+    </FeatureGate>
   );
 };

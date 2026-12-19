@@ -10,6 +10,8 @@ import { api } from '../lib/api';
 import { useLive } from '../lib/useLiveData';
 import { TransactionsTable, TxRow } from '../components/simple/TransactionsTable';
 import { BillDetailsSheet } from '../components/simple/BillDetailsSheet';
+import { FeatureBlockedNotice, useFeature } from '../components/ui/FeatureGate';
+import { useBackHandler } from '../context/BackNavigationContext';
 
 const KINDS = ['ALL', 'SALE', 'PURCHASE', 'JOB_WORK', 'PAYMENT', 'RETURN'] as const;
 const STATUSES = ['ALL', 'PENDING', 'PARTIAL', 'OVERDUE', 'SETTLED'] as const;
@@ -28,6 +30,7 @@ export const HistoryPage: React.FC = () => {
   const [minAmt, setMinAmt] = useState('');
   const [maxAmt, setMaxAmt] = useState('');
   const [showFilters, setShowFilters] = useState(false);
+  useBackHandler(showFilters, () => setShowFilters(false), 'overlay');
   const [shown, setShown] = useState(PAGE);
   const [shareOpen, setShareOpen] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -35,6 +38,7 @@ export const HistoryPage: React.FC = () => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const { shop } = useAuth();
+  const dataExportEnabled = useFeature('data_export');
   const openId = params.get('bill');
 
   // Reset table scroll to top when filter, search, or tab changes (preserve when opening/closing View sheet)
@@ -81,9 +85,9 @@ export const HistoryPage: React.FC = () => {
   const open = (r: TxRow) => {
     const next = new URLSearchParams(params);
     next.set('bill', r.item_kind && r.item_kind !== 'TRANSACTION' ? (r.transaction_id ?? r.id) : r.id);
-    setParams(next);
+    setParams(next, { replace: true });
   };
-  const close = () => { const next = new URLSearchParams(params); next.delete('bill'); setParams(next); };
+  const close = () => { const next = new URLSearchParams(params); next.delete('bill'); setParams(next, { replace: true }); };
   const active = [from, to, partyId, status !== 'ALL' ? status : '', minAmt, maxAmt].filter(Boolean).length;
   const clear = () => { setFrom(''); setTo(''); setPartyId(''); setStatus('ALL'); setMinAmt(''); setMaxAmt(''); };
   const field = 'w-full h-12 px-3 rounded-xl border-2 border-slate-200 bg-white text-base focus:border-indigo-600 focus:outline-none';
@@ -175,6 +179,11 @@ export const HistoryPage: React.FC = () => {
 
       {shareOpen && (
         <Sheet title={t('share_bills')} onClose={() => setShareOpen(false)}>
+          {!dataExportEnabled ? (
+            <div className="p-4">
+              <FeatureBlockedNotice title={t('share_bills')} />
+            </div>
+          ) : (
           <div className="p-4 space-y-3">
             <p className="text-base text-slate-600">{t('choose_bills')}</p>
             <label className="flex items-center gap-3 min-h-12 px-2 rounded-xl bg-slate-50 cursor-pointer">
@@ -200,6 +209,7 @@ export const HistoryPage: React.FC = () => {
               {sharing ? <Loader2 className="w-6 h-6 animate-spin" /> : <Share2 className="w-6 h-6" />} {t('share_selected', { n: picked.size })}
             </button>
           </div>
+          )}
         </Sheet>
       )}
     </div>

@@ -1,3 +1,5 @@
+import type { FeatureEntitlementState, FeatureId, ShopSubscription } from './subscriptions.js';
+
 export type ShopStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
 export type AdminRole = 'super_admin' | 'trustee' | 'support' | 'viewer';
 export type UserRole = 'OWNER' | 'ADMIN';
@@ -22,6 +24,20 @@ export interface Shop {
   verified_by?: string | null;
   rejection_reason?: string | null;
   suspension_reason?: string | null;
+  rejected_by?: string | null;
+  rejected_at?: string | null;
+  suspended_by?: string | null;
+  suspended_at?: string | null;
+  suspension_effective_date?: string | null;
+  suspension_expiry_date?: string | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  is_test_shop?: boolean;
+  plan?: string;
+  subscription?: ShopSubscription | null;
+  feature_entitlements?: Partial<Record<FeatureId, FeatureEntitlementState>> | null;
+  feature_overrides?: Partial<Record<FeatureId, boolean>> | null;
+  feature_flags?: Record<string, boolean> | null;
   created_at: string;
   updated_at: string;
 }

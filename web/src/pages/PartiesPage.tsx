@@ -10,6 +10,7 @@ import { PartyFormModal } from '../components/parties/PartyFormModal';
 import { JoinDateCalendar } from '../components/parties/JoinDateCalendar';
 import { TransactionsTable } from '../components/simple/TransactionsTable';
 import { Sheet } from '../components/ledger/NewTransactionModal';
+import { useBackHandler } from '../context/BackNavigationContext';
 
 const FILTERS = ['ALL', 'CUSTOMER', 'SUPPLIER'] as const;
 
@@ -23,6 +24,7 @@ export const PartiesPage: React.FC = () => {
   const [q, setQ] = useState('');
   const [day, setDay] = useState<string | null>(null);
   const [showCal, setShowCal] = useState(false);
+  useBackHandler(showCal, () => setShowCal(false), 'overlay');
   const [editing, setEditing] = useState<Party | null>(null);
   const viewingId = params.get('party');
   const [confirmDel, setConfirmDel] = useState(false);
@@ -71,14 +73,14 @@ export const PartiesPage: React.FC = () => {
   }, [parties, filter, q, day]);
 
   const viewing = parties.find(p => p.id === viewingId) ?? null;
-  const openParty = (p: Party) => { setConfirmDel(false); setDelError(null); setParams({ party: p.id }); };
+  const openParty = (p: Party) => { setConfirmDel(false); setDelError(null); setParams({ party: p.id }, { replace: true }); };
   // After saving a new party the form calls onSuccess (opens the party) and then onClose.
   // Both run in the same tick, so onClose must not overwrite the party that was just opened.
   const justOpened = useRef(false);
   const closeForm = () => {
     setEditing(null);
     if (justOpened.current) { justOpened.current = false; return; }
-    if (params.get('new')) setParams({});
+    if (params.get('new')) setParams({}, { replace: true });
   };
 
   const balance = (p: Party) => {
@@ -204,7 +206,7 @@ export const PartiesPage: React.FC = () => {
       )}
 
       {viewing && (
-        <Sheet title={viewing.name} onClose={() => setParams({})}>
+        <Sheet title={viewing.name} onClose={() => setParams({}, { replace: true })}>
           <div className="p-4 sm:p-6 space-y-4">
             <div className="text-base text-slate-700 space-y-1">
               <p className="font-semibold">{t(`type_${viewing.type}` as any)} · {viewing.owner_name}</p>
@@ -221,7 +223,7 @@ export const PartiesPage: React.FC = () => {
               <button onClick={() => shell.openNewBill({ partyId: viewing.id })} className="h-12 rounded-xl bg-emerald-700 text-white text-base font-bold flex items-center justify-center gap-2"><Plus className="w-5 h-5" /> {t('new_bill')}</button>
               <a href={`tel:${viewing.phone}`} className="h-12 rounded-xl border-2 border-slate-200 text-base font-semibold flex items-center justify-center gap-2"><Phone className="w-5 h-5" /> {t('call')}</a>
               <a href={`https://wa.me/91${viewing.phone}`} target="_blank" rel="noopener noreferrer" className="h-12 rounded-xl bg-[#25D366] text-white text-base font-semibold flex items-center justify-center gap-2"><MessageCircle className="w-5 h-5" /> {t('whatsapp')}</a>
-              <button onClick={() => { setEditing(viewing); setParams({}); }} className="h-12 rounded-xl border-2 border-slate-200 text-base font-semibold flex items-center justify-center gap-2"><Pencil className="w-5 h-5" /> {t('edit')}</button>
+              <button onClick={() => { setEditing(viewing); setParams({}, { replace: true }); }} className="h-12 rounded-xl border-2 border-slate-200 text-base font-semibold flex items-center justify-center gap-2"><Pencil className="w-5 h-5" /> {t('edit')}</button>
               <button onClick={() => setConfirmDel(true)} className="h-12 rounded-xl border-2 border-rose-200 text-rose-700 text-base font-semibold flex items-center justify-center gap-2"><Trash2 className="w-5 h-5" /> {t('delete_party')}</button>
             </div>
             {confirmDel && (

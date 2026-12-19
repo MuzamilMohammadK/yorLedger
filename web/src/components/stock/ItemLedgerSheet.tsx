@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { X, Package, FileText, Edit3, Trash2, ExternalLink } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { api } from '../../lib/api';
+import { useBackHandler } from '../../context/BackNavigationContext';
 
 export interface LedgerRow {
   id: string;
@@ -57,6 +58,10 @@ export const ItemLedgerSheet: React.FC<Props> = ({
   const [voidBlocked, setVoidBlocked] = useState<string | null>(null);
 
   const [editTarget, setEditTarget] = useState<LedgerRow | null>(null);
+
+  useBackHandler(true, onClose, 'modal');
+  useBackHandler(!!voidTarget, () => setVoidTarget(null), 'modal');
+  useBackHandler(!!editTarget, () => setEditTarget(null), 'modal');
   const [editDate, setEditDate] = useState('');
   const [editQty, setEditQty] = useState('');
   const [editNotes, setEditNotes] = useState('');

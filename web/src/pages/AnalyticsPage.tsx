@@ -14,6 +14,7 @@ import { SalesLedgerTable } from '../components/reports/SalesLedgerTable';
 import { JobWorkLedgerTable } from '../components/reports/JobWorkLedgerTable';
 import { GSTDashboardView } from '../components/reports/GSTDashboardView';
 import { PartnerLedgerTable } from '../components/reports/PartnerLedgerTable';
+import { FeatureBlockedNotice, FeatureGate, useFeature } from '../components/ui/FeatureGate';
 
 type Tab = 'overview' | 'purchase' | 'sales' | 'job' | 'gst' | 'partners';
 const FILTER_KEY = 'yorledger_report_filters';
@@ -22,6 +23,8 @@ const FILTER_KEY = 'yorledger_report_filters';
 export const AnalyticsPage: React.FC = () => {
   const { t, fmtDate } = useI18n();
   const { shop } = useAuth();
+  const dataExportEnabled = useFeature('data_export');
+  const [exportNotice, setExportNotice] = React.useState<string | null>(null);
   const [params, setParams] = useSearchParams();
   const tab = (params.get('r') as Tab) || 'overview';
   const setTab = (r: Tab) => setParams(r === 'overview' ? {} : { r });
@@ -63,6 +66,11 @@ export const AnalyticsPage: React.FC = () => {
   // CSV of exactly what this report shows (same numbers, same period), with shop identity.
   const periodText = filters.allTime ? 'All time' : `${period.label} (${fmtDate(period.from)} → ${fmtDate(period.to)})`;
   const exportCsv = async () => {
+    if (!dataExportEnabled) {
+      setExportNotice('This feature is not available in your current plan. Contact your administrator.');
+      return;
+    }
+    setExportNotice(null);
     const meta = { shop: shop?.name ?? '', gstin: shop?.gstin ?? '', period: filters.allTime ? 'All time' : `${period.label} (${fmtDate(period.from)} to ${fmtDate(period.to)})`, report: '' };
     let csv = '';
     let name = 'report';
@@ -143,6 +151,11 @@ export const AnalyticsPage: React.FC = () => {
 
         <ReportFilterBar filters={filters} onChange={setFilters} onExportCsv={tab === 'overview' ? undefined : exportCsv}
           onPrint={() => window.print()} showPartySearch={tab !== 'gst' && tab !== 'overview'} periodLabel={periodText} />
+        {exportNotice && (
+          <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+            {exportNotice}
+          </div>
+        )}
         <p className="hidden md:block text-sm text-slate-500 tabular-nums">{t('report_period')}: {periodText}</p>
       </div>
 
@@ -182,11 +195,31 @@ export const AnalyticsPage: React.FC = () => {
             {(gst || !gstErr) && <GSTDashboardView data={(gst?.gst_data ?? null) as any} disclaimer={gst?.disclaimer} loading={!gst && !gstErr} />}
           </div>
         )}
-        {tab === 'purchase' && <PurchaseLedgerTable report={(purchase?.report ?? null) as any} loading={!purchase && !purchaseErr} />}
-        {tab === 'sales' && <SalesLedgerTable report={(sales?.report ?? null) as any} loading={!sales && !salesErr} />}
-        {tab === 'job' && <JobWorkLedgerTable report={(job?.report ?? null) as any} loading={!job && !jobErr} />}
-        {tab === 'partners' && <PartnerLedgerTable report={partnerReport ?? null} loading={!partnerReport && !partnerErr} initialPartnerId={params.get('partner')} />}
-        {tab === 'gst' && <GSTDashboardView data={(gst?.gst_data ?? null) as any} disclaimer={gst?.disclaimer} loading={!gst && !gstErr} />}
+        {tab === 'purchase' && (
+          <FeatureGate feature="advanced_reports" title={t('rep_purchase')}>
+            <PurchaseLedgerTable report={(purchase?.report ?? null) as any} loading={!purchase && !purchaseErr} />
+          </FeatureGate>
+        )}
+        {tab === 'sales' && (
+          <FeatureGate feature="advanced_reports" title={t('rep_sales')}>
+            <SalesLedgerTable report={(sales?.report ?? null) as any} loading={!sales && !salesErr} />
+          </FeatureGate>
+        )}
+        {tab === 'job' && (
+          <FeatureGate feature="job_work_billing" title={t('rep_job')}>
+            <JobWorkLedgerTable report={(job?.report ?? null) as any} loading={!job && !jobErr} />
+          </FeatureGate>
+        )}
+        {tab === 'partners' && (
+          <FeatureGate feature="advanced_reports" title="Partner Transactions">
+            <PartnerLedgerTable report={partnerReport ?? null} loading={!partnerReport && !partnerErr} initialPartnerId={params.get('partner')} />
+          </FeatureGate>
+        )}
+        {tab === 'gst' && (
+          <FeatureGate feature="gst_reports" title={t('rep_gst')}>
+            <GSTDashboardView data={(gst?.gst_data ?? null) as any} disclaimer={gst?.disclaimer} loading={!gst && !gstErr} />
+          </FeatureGate>
+        )}
       </div>
     </div>
   );

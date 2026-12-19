@@ -10,6 +10,8 @@ import { useShell } from '../components/layout/AppShell';
 import { statusOf } from '../components/simple/BillRow';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { openWhatsApp, reminderMessage } from '../lib/whatsapp';
+import { FeatureBlockedNotice, useFeature } from '../components/ui/FeatureGate';
+import { useBackHandler } from '../context/BackNavigationContext';
 
 type Tab = 'pending' | 'completed';
 type Dir = 'all' | 'collect' | 'pay';
@@ -22,6 +24,8 @@ type Dir = 'all' | 'collect' | 'pay';
 export const DuesPage: React.FC = () => {
   const { t, fmtDate } = useI18n();
   const { shop } = useAuth();
+  const customerDuesEnabled = useFeature('customer_outstanding');
+  const supplierDuesEnabled = useFeature('supplier_outstanding');
   const shell = useShell();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -35,6 +39,7 @@ export const DuesPage: React.FC = () => {
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
   const [showFilters, setShowFilters] = useState(false);
+  useBackHandler(showFilters, () => setShowFilters(false), 'overlay');
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 25;
   const listScrollRef = useRef<HTMLDivElement>(null);
@@ -95,7 +100,7 @@ export const DuesPage: React.FC = () => {
       });
   }, [bills, tab, dir, partyId, billFrom, billTo, dueFrom, dueTo, q, phoneOf]);
 
-  const setTab = (x: Tab) => setParams(x === 'completed' ? { tab: 'completed' } : {});
+  const setTab = (x: Tab) => setParams(x === 'completed' ? { tab: 'completed' } : {}, { replace: true });
   const activeFilters = [partyId, billFrom, billTo, dueFrom, dueTo].filter(Boolean).length;
   const field = 'w-full h-12 px-3 rounded-xl border-2 border-slate-200 bg-white text-base focus:border-indigo-600 focus:outline-none';
   const cards = [
@@ -107,6 +112,10 @@ export const DuesPage: React.FC = () => {
 
   return (
     <div className="md:flex-1 md:min-h-0 flex flex-col gap-2.5 md:overflow-hidden min-w-0">
+      {!customerDuesEnabled && !supplierDuesEnabled ? (
+        <FeatureBlockedNotice title={t('nav_dues')} />
+      ) : (
+      <>
       <div className="shrink-0 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900">{t('nav_dues')}</h1>
@@ -422,6 +431,8 @@ export const DuesPage: React.FC = () => {
           </div>
         );
       })()}
+      </>
+      )}
     </div>
   );
 };

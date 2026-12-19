@@ -13,6 +13,7 @@ import {
   listFeedbackInternalNotes,
   listFeedbackReplies
 } from '../../lib/feedback';
+import { useBackHandler } from '../../context/BackNavigationContext';
 
 const STATUS_OPTIONS: FeedbackStatus[] = [
   'SUBMITTED',
@@ -53,6 +54,7 @@ export const AdminFeedbackView: React.FC<{ adminRole: AdminRole | null }> = ({ a
   const PAGE_SIZE = 20;
 
   const [selected, setSelected] = useState<AdminFeedbackItem | null>(null);
+  useBackHandler(!!selected, () => setSelected(null), 'modal');
   const [replies, setReplies] = useState<FeedbackReply[]>([]);
   const [notes, setNotes] = useState<FeedbackInternalNote[]>([]);
   const [statusDraft, setStatusDraft] = useState<FeedbackStatus>('SUBMITTED');

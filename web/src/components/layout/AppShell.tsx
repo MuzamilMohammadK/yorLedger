@@ -21,7 +21,15 @@ import { RecordPaymentModal } from '../dues/RecordPaymentModal';
 import { ScanBillSheet } from '../scan/ScanBillSheet';
 import { startReminders } from '../../lib/reminders';
 import { isAndroidApp } from '../../lib/platform';
+import { useFeature } from '../ui/FeatureGate';
 import { NotificationCentre } from './NotificationCentre';
+import {
+  ConnectionState,
+  isTransientFirestoreError,
+  reportListenerConnected,
+  reportListenerError,
+  subscribeConnectionState
+} from '../../lib/firestoreDiagnostics';
 
 interface ShellApi {
   openNewBill: (opts?: { partyId?: string; kind?: BillKind; draft?: Partial<DraftBill> }) => void;
@@ -54,6 +62,9 @@ const EXTRA = [NAV[3], NAV[5], NAV[6], NAV[7]];
 /** Frame for every signed-in, approved shop screen. */
 export const AppShell: React.FC = () => {
   const { shop, logout, isApproved } = useAuth();
+  const canAccessStock = useFeature('stock_management');
+  const visibleNav = NAV.filter(item => item.to !== '/stock' || canAccessStock);
+  const visibleExtra = EXTRA.filter(item => item.to !== '/stock' || canAccessStock);
   const { t, lang, setLang } = useI18n();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -67,7 +78,10 @@ export const AppShell: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [announcement, setAnnouncement] = useState<AdminAnnouncementConfig | null>(null);
   const [appUpdate, setAppUpdate] = useState<AppUpdateState | null>(null);
+  const [connState, setConnState] = useState<ConnectionState>('online');
   const { data: partyData } = useLive(() => api.getParties(), []);
+
+  useEffect(() => subscribeConnectionState(setConnState), []);
 
   useEffect(() => {
     initAppUpdater();
@@ -77,8 +91,16 @@ export const AppShell: React.FC = () => {
   useEffect(() => {
     return onSnapshot(
       doc(db, 'systemConfig', 'announcements'),
-      snap => setAnnouncement(snap.exists() ? (snap.data() as AdminAnnouncementConfig) : null),
-      () => setAnnouncement(null)
+      snap => {
+        reportListenerConnected();
+        setAnnouncement(snap.exists() ? (snap.data() as AdminAnnouncementConfig) : null);
+      },
+      err => {
+        reportListenerError(err, 'announcements');
+        if (!isTransientFirestoreError(err)) {
+          setAnnouncement(null);
+        }
+      }
     );
   }, []);
   const parties: Party[] = partyData?.parties ?? [];
@@ -165,7 +187,7 @@ export const AppShell: React.FC = () => {
             className={`h-11 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-bold flex items-center justify-center gap-1.5 mb-1 ${sidebarCollapsed ? 'px-0' : 'px-3'}`}>
             <Plus className="w-5 h-5 shrink-0" />{!sidebarCollapsed && <span>{t('nav_new_bill')}</span>}
           </button>
-          {NAV.map(({ to, key, icon: Icon }) => (
+          {visibleNav.map(({ to, key, icon: Icon }) => (
             <NavLink key={to} to={to} title={t(key)} className={navCls}>
               <Icon className="w-4 h-4 shrink-0" />
               {!sidebarCollapsed && <span className="truncate flex-1">{t(key)}</span>}
@@ -208,6 +230,17 @@ export const AppShell: React.FC = () => {
               <p className="text-sm md:text-base text-slate-600 truncate">{shop?.name}</p>
             </div>
             <div className="flex items-center gap-1 relative">
+            {connState !== 'online' && (
+              <span
+                role="status"
+                data-testid="connection-status-pill"
+                className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                  connState === 'offline' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {connState === 'offline' ? 'Offline' : 'Reconnecting…'}
+              </span>
+            )}
             <button
               type="button"
               data-notif-bell="true"
@@ -350,7 +383,7 @@ export const AppShell: React.FC = () => {
       {moreOpen && (
         <Sheet title={t('nav_more')} onClose={() => setMoreOpen(false)}>
           <div className="p-4 space-y-2">
-            {EXTRA.map(({ to, key, icon: Icon }) => (
+            {visibleExtra.map(({ to, key, icon: Icon }) => (
               <NavLink key={to} to={to} onClick={() => setMoreOpen(false)} className={navCls}>
                 <Icon className="w-5 h-5" /> <span className="flex-1">{t(key)}</span>
               </NavLink>

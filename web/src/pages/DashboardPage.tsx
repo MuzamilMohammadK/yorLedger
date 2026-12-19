@@ -13,6 +13,7 @@ import { useShell } from '../components/layout/AppShell';
 import { DashboardCharts } from '../components/dashboard/DashboardCharts';
 import { TallySection } from '../components/tally/TallySection';
 import { EntryChecksCard } from '../components/checks/EntryChecksCard';
+import { useFeature } from '../components/ui/FeatureGate';
 import { todayIST } from '../lib/data/util';
 
 const PERIODS: Array<{ id: DashboardPeriod; label: string }> = [
@@ -32,6 +33,8 @@ const PAGE_SIZE = 10;
 
 export const DashboardPage: React.FC = () => {
   const { shop } = useAuth();
+  const canAccessTally = useFeature('stock_tally');
+  const canAccessStock = useFeature('stock_management');
   const { t, fmtDate } = useI18n();
   const shell = useShell();
   const navigate = useNavigate();
@@ -305,7 +308,9 @@ export const DashboardPage: React.FC = () => {
           <section className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2"><Package className="w-4 h-4 text-slate-500" /> Saree Inventory Analytics</h2>
-              <button type="button" onClick={() => navigate('/stock?tab=tally')} className="text-xs font-bold text-indigo-700 hover:underline">Open Stock →</button>
+              {canAccessStock && (
+                <button type="button" onClick={() => navigate(canAccessTally ? '/stock?tab=hsn_tally' : '/stock?tab=tally')} className="text-xs font-bold text-indigo-700 hover:underline">Open Stock →</button>
+              )}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
               <div className="p-2.5 rounded-xl bg-slate-50"><p className="text-xs text-slate-500">Products</p><p className="font-bold text-slate-900">{data.inventory.total_products}</p></div>
@@ -464,7 +469,7 @@ export const DashboardPage: React.FC = () => {
         )}
       </section>
 
-      <TallySection />
+      {canAccessTally && <TallySection />}
     </div>
   );
 };

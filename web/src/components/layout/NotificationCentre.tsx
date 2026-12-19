@@ -22,6 +22,7 @@ import {
   groupNotificationsByDate
 } from '@yorbalance/shared';
 import { todayIST } from '../../lib/data/util';
+import { useBackHandler } from '../../context/BackNavigationContext';
 
 interface Props {
   open: boolean;
@@ -82,6 +83,8 @@ export const NotificationCentre: React.FC<Props> = ({
 }) => {
   const [category, setCategory] = useState<NotificationCategory>('ALL');
   const panelRef = useRef<HTMLDivElement>(null);
+
+  useBackHandler(open, onClose, 'overlay');
 
   useEffect(() => {
     if (!open) return;

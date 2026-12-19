@@ -14,7 +14,7 @@ import {
   computeBusinessDashboard, BusinessBillInput, BusinessPaymentInput, BusinessReturnInput,
   ReportBill, purchaseLedger, salesLedger, jobWorkLedger, gstDashboard,
   TallyFilter, TallyMovementKind, buildTally, computeHsnBalances, summarizePolishing,
-  allocatePolishPayments
+  allocatePolishPayments, FEATURE_DISABLED_MESSAGE, isFeatureEnabledForShop
 } from '@yorbalance/shared';
 import { collection, getDocs, limit as firestoreLimit, orderBy, query } from 'firebase/firestore';
 import { auth, db } from './firebase';
@@ -820,6 +820,9 @@ export const api = {
   // ---------- Tally & HSN Balance ----------
   getTally: async (filter?: TallyFilter) => {
     const s = await shopReady();
+    if (!isFeatureEnabledForShop(s, 'stock_tally')) {
+      throw new AppError('FEATURE_DISABLED', FEATURE_DISABLED_MESSAGE);
+    }
     const bills = cache.rawBills().map(b => {
       const p = cache.rawParty(b.party_id);
       const legacyHsn = b.kind !== 'JOB_WORK' ? (b.hsn_code ?? null) : null;
@@ -917,6 +920,9 @@ export const api = {
   },
   postStockCount: async (payload: { hsn_code: string; item_name?: string; counted_qty: number; book_balance: number; date?: string; notes?: string | null }) => {
     const s = await shopReady();
+    if (!isFeatureEnabledForShop(s, 'stock_tally')) {
+      throw new AppError('FEATURE_DISABLED', FEATURE_DISABLED_MESSAGE);
+    }
     return ledger.postStockCount(s.id, payload);
   },
   postStockAdjust: async (payload: { item_name: string; hsn_code?: string | null; kind: TallyMovementKind; qty: number; date?: string; notes?: string | null }) => {

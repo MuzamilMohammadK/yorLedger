@@ -4,6 +4,8 @@ import { StockItemSummary, finishedStockStatus, formatPaiseToINR } from '@yorbal
 import { api } from '../../lib/api';
 import { ItemLedgerSheet, LedgerRow } from './ItemLedgerSheet';
 import { todayIST } from '../../lib/data/util';
+import { useBackHandler } from '../../context/BackNavigationContext';
+import { useFeature } from '../ui/FeatureGate';
 
 interface Props {
   items: StockItemSummary[];
@@ -11,6 +13,7 @@ interface Props {
 }
 
 export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
+  const canAccessTally = useFeature('stock_tally');
   const [search, setSearch] = useState('');
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
@@ -28,6 +31,9 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
   const [undoToast, setUndoToast] = useState<{ id: string; label: string } | null>(null);
   const [tallyBookBalance, setTallyBookBalance] = useState<number | null>(null);
   const [mergeOpen, setMergeOpen] = useState(false);
+
+  useBackHandler(openingModalOpen, () => setOpeningModalOpen(false), 'modal');
+  useBackHandler(mergeOpen, () => setMergeOpen(false), 'modal');
   const [mergeSource, setMergeSource] = useState('');
   const [mergeTarget, setMergeTarget] = useState('');
   const [mergeSuccess, setMergeSuccess] = useState<string | null>(null);
@@ -35,12 +41,16 @@ export const StockTallyView: React.FC<Props> = ({ items, onRefresh }) => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!canAccessTally) {
+      setTallyBookBalance(null);
+      return;
+    }
     let active = true;
     api.getTally().then(t => {
       if (active) setTallyBookBalance(t.equation.book_balance);
     }).catch(() => {});
     return () => { active = false; };
-  }, [items]);
+  }, [items, canAccessTally]);
 
   useEffect(() => {
     if (!undoToast) return;

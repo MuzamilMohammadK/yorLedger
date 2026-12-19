@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n';
 import { readImage } from '../../lib/ocr';
 import { Sheet, DraftBill } from '../ledger/NewTransactionModal';
 import { PartyFormModal } from '../parties/PartyFormModal';
+import { FeatureBlockedNotice, useFeature } from '../ui/FeatureGate';
 
 interface Props {
   isOpen: boolean;
@@ -23,6 +24,7 @@ const rupees = (p: number) => (p / 100).toFixed(2).replace(/\.00$/, '');
 export const ScanBillSheet: React.FC<Props> = ({ isOpen, onClose, parties, onContinue }) => {
   const { t } = useI18n();
   const { shop } = useAuth();
+  const ocrEnabled = useFeature('ocr_scan');
   const camRef = useRef<HTMLInputElement>(null);
   const galRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -96,6 +98,11 @@ export const ScanBillSheet: React.FC<Props> = ({ isOpen, onClose, parties, onCon
   return (
     <>
       <Sheet title={t('scan_bill')} onClose={close}>
+        {!ocrEnabled ? (
+          <div className="p-4 sm:p-6">
+            <FeatureBlockedNotice title={t('scan_bill')} />
+          </div>
+        ) : (
         <div className="p-4 sm:p-6 space-y-5">
           {hidden(camRef, true)}
           {hidden(galRef, false)}
@@ -191,6 +198,7 @@ export const ScanBillSheet: React.FC<Props> = ({ isOpen, onClose, parties, onCon
             </div>
           )}
         </div>
+        )}
       </Sheet>
 
       <PartyFormModal

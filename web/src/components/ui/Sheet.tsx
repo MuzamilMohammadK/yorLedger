@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
+import { useBackHandler } from '../../context/BackNavigationContext';
 
 /** Bottom sheet on phones, centred dialog on desktop. Escape closes it. */
 export const Sheet: React.FC<{
@@ -9,6 +10,8 @@ export const Sheet: React.FC<{
   wide?: boolean;
   size?: 'default' | 'wide' | 'bill';
 }> = ({ title, onClose, children, wide, size }) => {
+  useBackHandler(true, onClose, 'modal');
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);

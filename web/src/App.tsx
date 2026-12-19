@@ -1,6 +1,7 @@
 import React from 'react';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { BackNavigationProvider } from './context/BackNavigationContext';
 import { useI18n } from './i18n';
 import { Navbar } from './components/Navbar';
 import { ProtectedRoute } from './components/ProtectedRoute';
@@ -30,7 +31,8 @@ export const App: React.FC = () => {
   return (
     <HashRouter>
       <AuthProvider>
-        <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+        <BackNavigationProvider>
+          <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
           <Navbar />
           <main className="flex-1">
             <Routes>
@@ -69,6 +71,7 @@ export const App: React.FC = () => {
             </Routes>
           </main>
         </div>
+        </BackNavigationProvider>
       </AuthProvider>
     </HashRouter>
   );

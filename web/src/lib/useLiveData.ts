@@ -12,6 +12,7 @@ import { api } from './api';
 import { auth, db } from './firebase';
 import { todayIST } from './data/util';
 import { AppUpdateState, subscribeAppUpdate } from './appUpdate';
+import { isTransientFirestoreError, reportListenerConnected, reportListenerError } from './firestoreDiagnostics';
 
 /**
  * Run a loader now and again whenever the shop's live data changes
@@ -119,6 +120,7 @@ export function useAlerts(approved: boolean) {
     return onSnapshot(
       query(collection(db, 'users', uid, 'notifications'), orderBy('created_at', 'desc'), limit(30)),
       snap => {
+        reportListenerConnected();
         const docs: RawInboxNotification[] = snap.docs.map(d => {
           const data = d.data();
           return {
@@ -136,7 +138,10 @@ export function useAlerts(approved: boolean) {
         setInboxError(null);
       },
       err => {
-        setInboxError(err?.message ?? 'Could not load notifications');
+        reportListenerError(err, 'userNotifications');
+        if (!isTransientFirestoreError(err)) {
+          setInboxError(err?.message ?? 'Could not load notifications');
+        }
         setInboxLoading(false);
       }
     );

@@ -1,4 +1,5 @@
 import { AdminRole, ShopStatus } from './types.js';
+import type { FeatureEntitlementState, FeatureId, ShopSubscription } from './subscriptions.js';
 
 export function maskPhone(phone?: string | null): string {
   const digits = (phone ?? '').replace(/\D/g, '');
@@ -53,6 +54,7 @@ export interface AdminShopSummary {
   gstin_error?: string | null;
   duplicate_gstin: boolean;
   plan: string;
+  subscription?: ShopSubscription | null;
   created_at: string;
   updated_at: string;
   last_active_at?: string | null;
@@ -66,7 +68,18 @@ export interface AdminShopDetail extends AdminShopSummary {
   default_gst_bp: number;
   rejection_reason?: string | null;
   suspension_reason?: string | null;
+  rejected_by?: string | null;
+  rejected_at?: string | null;
+  suspended_by?: string | null;
+  suspended_at?: string | null;
+  suspension_effective_date?: string | null;
+  suspension_expiry_date?: string | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
   admin_notes?: string | null;
+  subscription?: ShopSubscription | null;
+  feature_entitlements?: Partial<Record<FeatureId, FeatureEntitlementState>> | null;
+  feature_overrides?: Partial<Record<FeatureId, boolean>> | null;
   feature_flags: Record<string, boolean>;
   counts: {
     bills: number;

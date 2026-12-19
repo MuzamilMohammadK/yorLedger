@@ -8,7 +8,7 @@ if (!getApps().length) {
 
 export const db = getFirestore();
 
-export type AdminRole = 'super_admin' | 'support' | 'viewer';
+export type AdminRole = 'super_admin' | 'trustee' | 'support' | 'viewer';
 
 export interface AdminActor {
   uid: string;
@@ -16,7 +16,8 @@ export interface AdminActor {
   role: AdminRole;
 }
 
-const VALID_ROLES: AdminRole[] = ['super_admin', 'support', 'viewer'];
+const VALID_ROLES: AdminRole[] = ['super_admin', 'trustee', 'support', 'viewer'];
+const SUPER_ADMIN_EMAIL = 'muzamilmohammadk@gmail.com';
 
 /**
  * Enforces Firebase custom claims for admin roles on every Cloud Function call.
@@ -24,12 +25,19 @@ const VALID_ROLES: AdminRole[] = ['super_admin', 'support', 'viewer'];
  */
 export function requireAdminRole(
   request: CallableRequest<unknown>,
-  allowed: AdminRole[] = ['super_admin', 'support', 'viewer']
+  allowed: AdminRole[] = ['super_admin', 'trustee', 'support', 'viewer']
 ): AdminActor {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Authentication required.');
   }
   const token = request.auth.token;
+  const email = String(token.email ?? '');
+  if (email.toLowerCase() === SUPER_ADMIN_EMAIL && token.email_verified === true) {
+    if (!allowed.includes('super_admin')) {
+      throw new HttpsError('permission-denied', `Requires role: ${allowed.join(' or ')}.`);
+    }
+    return { uid: request.auth.uid, email, role: 'super_admin' };
+  }
   if (token.admin !== true) {
     throw new HttpsError('permission-denied', 'Administrator privileges required.');
   }
@@ -40,9 +48,48 @@ export function requireAdminRole(
   }
   return {
     uid: request.auth.uid,
-    email: String(token.email ?? ''),
+    email,
     role
   };
+}
+
+/**
+ * Async admin role check that also verifies `adminMembers/{uid}` in Firestore.
+ * Uses verified Firebase Auth identity (never client-supplied email).
+ */
+export async function requireAdminRoleAsync(
+  request: CallableRequest<unknown>,
+  allowed: AdminRole[] = ['super_admin', 'trustee', 'support']
+): Promise<AdminActor> {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'Authentication required.');
+  }
+  const token = request.auth.token;
+  const email = String(token.email ?? '');
+
+  let role: AdminRole | null = null;
+  if (email.toLowerCase() === SUPER_ADMIN_EMAIL && token.email_verified === true) {
+    role = 'super_admin';
+  } else if (token.admin === true) {
+    const rawRole = typeof token.adminRole === 'string' ? token.adminRole : 'super_admin';
+    role = VALID_ROLES.includes(rawRole as AdminRole) ? (rawRole as AdminRole) : 'viewer';
+  } else {
+    const memberSnap = await db.doc(`adminMembers/${request.auth.uid}`).get();
+    if (memberSnap.exists) {
+      const m = memberSnap.data() ?? {};
+      if (m.active !== false && VALID_ROLES.includes(m.role as AdminRole)) {
+        role = m.role as AdminRole;
+      }
+    }
+  }
+
+  if (!role) {
+    throw new HttpsError('permission-denied', 'Administrator privileges required.');
+  }
+  if (!allowed.includes(role)) {
+    throw new HttpsError('permission-denied', `Requires role: ${allowed.join(' or ')}.`);
+  }
+  return { uid: request.auth.uid, email, role };
 }
 
 export async function writeAdminAudit(params: {

@@ -10,6 +10,7 @@ import {
 import { api } from '../../lib/api';
 import { todayIST } from '../../lib/data/util';
 import { useI18n } from '../../i18n';
+import { useBackHandler } from '../../context/BackNavigationContext';
 
 interface PolishPaymentRecord {
   id: string;
@@ -63,6 +64,10 @@ export const PolishingView: React.FC<Props> = ({ data, filter, onFilterChange, o
     max_balance_paise: number;
     is_bulk?: boolean;
   } | null>(null);
+
+  useBackHandler(addBatchOpen, () => setAddBatchOpen(false), 'modal');
+  useBackHandler(!!receiveEntry, () => setReceiveEntry(null), 'modal');
+  useBackHandler(!!payModal, () => setPayModal(null), 'modal');
   const [voidTarget, setVoidTarget] = useState<AllocatedPolishEntry | null>(null);
   const [voidReason, setVoidReason] = useState('');
 

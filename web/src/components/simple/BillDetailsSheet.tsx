@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MessageCircle, Undo2, Trash2, AlertTriangle, FileText, Share2, BookOpen, Pencil, Link2, RefreshCw, Ban } from 'lucide-react';
-import { buildInvoiceReturnLines, computeInvoiceBalanceLine, formatPaiseToINR, getStateByCode, Transaction } from '@yorbalance/shared';
+import { buildInvoiceReturnLines, computeInvoiceBalanceLine, FEATURE_DISABLED_MESSAGE, formatPaiseToINR, getStateByCode, Transaction } from '@yorbalance/shared';
+import { useFeature } from '../ui/FeatureGate';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n';
 import { api } from '../../lib/api';
@@ -15,6 +16,7 @@ import { StatusBadge } from '../ui/StatusBadge';
 import { AddReturnModal } from '../history/AddReturnModal';
 import { useShell } from '../layout/AppShell';
 import { statusOf } from './BillRow';
+import { useBackHandler } from '../../context/BackNavigationContext';
 
 const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—');
 const BADGE: Record<string, string> = {
@@ -25,11 +27,13 @@ const BADGE: Record<string, string> = {
 export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void }> = ({ bill, onClose }) => {
   const { t, fmtDate } = useI18n();
   const { shop } = useAuth();
+  const whatsappEnabled = useFeature('whatsapp_share');
   const shell = useShell();
   const navigate = useNavigate();
   const [returnOpen, setReturnOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [paymentToDelete, setPaymentToDelete] = useState<{ id: string; amount_paise: number } | null>(null);
+  useBackHandler(!!paymentToDelete, () => setPaymentToDelete(null), 'modal');
   const [deletingPayment, setDeletingPayment] = useState(false);
   const [editing, setEditing] = useState(false);
   const raw = cache.rawBill(bill.id);
@@ -304,7 +308,10 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <button onClick={() => shop && act(() => openBillPdf(shop, bill, { onStatus: setPdfStatus, onFallback: setPdfFallback, onError: setError }))} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><FileText className="w-5 h-5" /> {pdfStatus ? 'Preparing…' : t('view_pdf')}</button>
               <button onClick={() => shop && act(() => shareBillPdf(shop, bill))} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><Share2 className="w-5 h-5" /> {t('share')}</button>
-              <button onClick={() => shop && act(() => shareBillOnWhatsApp(shop, bill, party?.phone))} className="h-12 rounded-xl bg-[#25D366] text-white text-base font-bold flex items-center justify-center gap-2"><MessageCircle className="w-5 h-5" /> {t('whatsapp')}</button>
+              <button onClick={() => {
+                if (!whatsappEnabled) { setError(FEATURE_DISABLED_MESSAGE); return; }
+                if (shop) act(() => shareBillOnWhatsApp(shop, bill, party?.phone));
+              }} className="h-12 rounded-xl bg-[#25D366] text-white text-base font-bold flex items-center justify-center gap-2"><MessageCircle className="w-5 h-5" /> {t('whatsapp')}</button>
               {canReturn && (
                 <button onClick={() => setReturnOpen(true)} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><Undo2 className="w-5 h-5" /> {t('return_goods')}</button>
               )}

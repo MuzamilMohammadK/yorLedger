@@ -11,6 +11,7 @@ import {
 } from '@yorbalance/shared';
 import { db, auth } from '../firebase';
 import { toIso, todayIST } from './util';
+import { isTransientFirestoreError, reportListenerConnected, reportListenerError } from '../firestoreDiagnostics';
 
 export interface BillItemDoc { name: string; qty: number; rate: number; line_total: number; hsn_code?: string | null }
 
@@ -72,6 +73,7 @@ class ShopCache {
     const unsub = onSnapshot(
       collection(db, 'shops', shopId, col),
       snap => {
+        reportListenerConnected();
         const m = this.raw[col];
         snap.docChanges().forEach(ch => {
           if (ch.type === 'removed') m.delete(ch.doc.id);
@@ -98,7 +100,10 @@ class ShopCache {
         }
         if (!this.loggedErrors.has(errKey)) {
           this.loggedErrors.add(errKey);
-          console.error(`Live sync failed for ${col}:`, { path: `shops/${shopId}/${col}`, operation: 'onSnapshot', uid: auth.currentUser?.uid ?? null }, err);
+          reportListenerError(err, `shop.${col}`);
+        }
+        if (isTransientFirestoreError(err)) {
+          return;
         }
         if (NON_BLOCKING.has(col)) {
           this.loaded.add(col);

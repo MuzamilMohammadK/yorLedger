@@ -4,6 +4,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import {
   db,
   requireAdminRole,
+  requireAdminRoleAsync,
   writeAdminAudit,
   maskPhone,
   maskGstin,
@@ -11,6 +12,20 @@ import {
   toIso,
   istDateStr
 } from './auth';
+import {
+  FEATURE_IDS,
+  FeatureEntitlementState,
+  FeatureId,
+  PlanId,
+  SUBSCRIPTION_PLANS,
+  ShopSubscription,
+  VALID_BILLING_PERIODS,
+  VALID_PLAN_IDS,
+  VALID_SUBSCRIPTION_STATUSES,
+  computeFeatureEntitlements,
+  entitlementsToFlags,
+  normalizePlanId
+} from './subscriptions';
 
 function addDaysIso(isoDate: string, delta: number): string {
   const d = new Date(`${isoDate}T00:00:00Z`);
@@ -398,6 +413,344 @@ export const adminDecideShop = onCall({ cors: true }, async request => {
   });
 
   return { ok: true, status: nextStatus };
+});
+
+export const updateShopFeatureEntitlement = onCall({ cors: true }, async request => {
+  const actor = await requireAdminRoleAsync(request, ['super_admin', 'trustee', 'support']);
+  const data = (request.data ?? {}) as {
+    shopId?: unknown;
+    featureId?: unknown;
+    override?: unknown;
+    reason?: unknown;
+  };
+
+  if (typeof data.shopId !== 'string' || !data.shopId.trim()) {
+    throw new HttpsError('invalid-argument', 'shopId is required');
+  }
+  if (typeof data.featureId !== 'string' || !FEATURE_IDS.includes(data.featureId as FeatureId)) {
+    throw new HttpsError('invalid-argument', `Invalid featureId: ${String(data.featureId)}`);
+  }
+  if (data.override !== null && typeof data.override !== 'boolean') {
+    throw new HttpsError('invalid-argument', 'override must be true, false, or null');
+  }
+
+  const shopId = data.shopId.trim();
+  const featureId = data.featureId as FeatureId;
+  const override = data.override as boolean | null;
+  const reasonStr = typeof data.reason === 'string' ? data.reason.trim() : null;
+  const actorId = actor.email || actor.uid;
+  const nowIso = new Date().toISOString();
+
+  const shopRef = db.doc(`shops/${shopId}`);
+  const txRes = await db.runTransaction(async tx => {
+    const snap = await tx.get(shopRef);
+    if (!snap.exists) {
+      throw new HttpsError('not-found', 'Shop not found');
+    }
+    const cur = snap.data() ?? {};
+    const isTestShop = Boolean(cur.is_test_shop);
+    const planId = normalizePlanId(cur.subscription?.plan_id ?? cur.plan);
+
+    const prevOverrides = (cur.feature_overrides ?? {}) as Partial<Record<FeatureId, boolean>>;
+    const nextOverridesInput: Partial<Record<FeatureId, boolean | null>> = {
+      ...prevOverrides,
+      [featureId]: override,
+    };
+    const storedOverrides: Partial<Record<FeatureId, boolean>> = {};
+    for (const fid of FEATURE_IDS) {
+      if (typeof nextOverridesInput[fid] === 'boolean') {
+        storedOverrides[fid] = nextOverridesInput[fid] as boolean;
+      }
+    }
+
+    const prevEntitlements = computeFeatureEntitlements(
+      planId,
+      prevOverrides,
+      cur.feature_entitlements as Partial<Record<FeatureId, FeatureEntitlementState>> | undefined,
+      undefined,
+      undefined,
+      isTestShop
+    );
+    const nextEntitlements = computeFeatureEntitlements(
+      planId,
+      nextOverridesInput,
+      prevEntitlements,
+      actorId,
+      nowIso,
+      isTestShop
+    );
+    const nextFlags = entitlementsToFlags(nextEntitlements);
+
+    tx.update(shopRef, {
+      feature_overrides: storedOverrides,
+      feature_entitlements: nextEntitlements,
+      feature_flags: nextFlags,
+      updated_at: FieldValue.serverTimestamp(),
+      updated_by: actorId,
+    });
+
+    return {
+      shopName: String(cur.name ?? ''),
+      prevState: prevEntitlements[featureId],
+      nextState: nextEntitlements[featureId],
+      storedOverrides,
+      nextEntitlements,
+      nextFlags,
+    };
+  });
+
+  const action =
+    override === null
+      ? 'FEATURE_OVERRIDE_CHANGED'
+      : txRes.nextState.effective_enabled
+      ? 'FEATURE_ENABLED'
+      : 'FEATURE_DISABLED';
+
+  await writeAdminAudit({
+    actor,
+    action,
+    targetShopId: shopId,
+    targetShopName: txRes.shopName,
+    reason:
+      reasonStr ||
+      (override === null
+        ? `Reset ${featureId} to plan default`
+        : `${override ? 'Enabled' : 'Disabled'} ${featureId}`),
+    meta: {
+      feature_id: featureId,
+      previous_values: {
+        admin_override: txRes.prevState.admin_override,
+        effective_enabled: txRes.prevState.effective_enabled,
+      },
+      new_values: {
+        admin_override: txRes.nextState.admin_override,
+        effective_enabled: txRes.nextState.effective_enabled,
+      },
+    },
+  });
+
+  return {
+    ok: true,
+    feature_id: featureId,
+    feature_overrides: txRes.storedOverrides,
+    feature_entitlements: txRes.nextEntitlements,
+    feature_flags: txRes.nextFlags,
+  };
+});
+
+export const updateShopConfiguration = onCall({ cors: true }, async request => {
+  const actor = await requireAdminRoleAsync(request, ['super_admin', 'trustee', 'support']);
+  const data = (request.data ?? {}) as {
+    shopId?: unknown;
+    subscription?: Record<string, unknown>;
+    featureOverrides?: Record<string, unknown>;
+    isTestShop?: unknown;
+    adminNotes?: unknown;
+    reason?: unknown;
+  };
+
+  if (typeof data.shopId !== 'string' || !data.shopId.trim()) {
+    throw new HttpsError('invalid-argument', 'shopId is required');
+  }
+  const shopId = data.shopId.trim();
+
+  if (data.isTestShop !== undefined && typeof data.isTestShop !== 'boolean') {
+    throw new HttpsError('invalid-argument', 'isTestShop must be a boolean');
+  }
+
+  let validatedPlanId: PlanId | undefined;
+  if (data.subscription !== undefined) {
+    if (!data.subscription || typeof data.subscription !== 'object' || Array.isArray(data.subscription)) {
+      throw new HttpsError('invalid-argument', 'subscription must be an object');
+    }
+    if (data.subscription.plan_id !== undefined) {
+      const pid = String(data.subscription.plan_id).toUpperCase() as PlanId;
+      if (!VALID_PLAN_IDS.includes(pid)) {
+        throw new HttpsError('invalid-argument', `Invalid plan_id: ${data.subscription.plan_id}`);
+      }
+      validatedPlanId = pid;
+    }
+    if (data.subscription.billing_period !== undefined) {
+      const bp = String(data.subscription.billing_period).toUpperCase();
+      if (!VALID_BILLING_PERIODS.includes(bp as any)) {
+        throw new HttpsError('invalid-argument', `Invalid billing_period: ${data.subscription.billing_period}`);
+      }
+    }
+    if (data.subscription.subscription_status !== undefined) {
+      const ss = String(data.subscription.subscription_status).toUpperCase();
+      if (!VALID_SUBSCRIPTION_STATUSES.includes(ss as any)) {
+        throw new HttpsError('invalid-argument', `Invalid subscription_status: ${data.subscription.subscription_status}`);
+      }
+    }
+  }
+
+  let validatedOverrides: Partial<Record<FeatureId, boolean | null>> | undefined;
+  if (data.featureOverrides !== undefined) {
+    if (!data.featureOverrides || typeof data.featureOverrides !== 'object' || Array.isArray(data.featureOverrides)) {
+      throw new HttpsError('invalid-argument', 'featureOverrides must be an object');
+    }
+    validatedOverrides = {};
+    for (const [k, v] of Object.entries(data.featureOverrides)) {
+      if (!FEATURE_IDS.includes(k as FeatureId)) {
+        throw new HttpsError('invalid-argument', `Unknown feature identifier: ${k}`);
+      }
+      if (v !== null && typeof v !== 'boolean') {
+        throw new HttpsError('invalid-argument', `Invalid override value for ${k}: must be boolean or null`);
+      }
+      validatedOverrides[k as FeatureId] = v;
+    }
+  }
+
+  const reasonStr = typeof data.reason === 'string' ? data.reason.trim() : null;
+  const actorId = actor.email || actor.uid;
+  const nowIso = new Date().toISOString();
+
+  const shopRef = db.doc(`shops/${shopId}`);
+  const metaRef = db.doc(`adminShopMeta/${shopId}`);
+
+  const result = await db.runTransaction(async tx => {
+    const snap = await tx.get(shopRef);
+    if (!snap.exists) {
+      throw new HttpsError('not-found', 'Shop not found');
+    }
+    const cur = snap.data() ?? {};
+
+    const prevTestShop = Boolean(cur.is_test_shop);
+    const nextTestShop = typeof data.isTestShop === 'boolean' ? data.isTestShop : prevTestShop;
+
+    const prevPlan = normalizePlanId(cur.subscription?.plan_id ?? cur.plan);
+    const nextPlan = validatedPlanId ?? prevPlan;
+    const planCfg = SUBSCRIPTION_PLANS[nextPlan];
+
+    const prevSub: ShopSubscription = {
+      plan_id: prevPlan,
+      plan_name: SUBSCRIPTION_PLANS[prevPlan].name,
+      billing_period: cur.subscription?.billing_period ?? 'MONTHLY',
+      start_date: cur.subscription?.start_date ?? nowIso.slice(0, 10),
+      expiry_date: cur.subscription?.expiry_date ?? null,
+      subscription_status: cur.subscription?.subscription_status ?? 'ACTIVE',
+      manually_assigned: cur.subscription?.manually_assigned ?? true,
+      trial_days: typeof cur.subscription?.trial_days === 'number' ? cur.subscription.trial_days : SUBSCRIPTION_PLANS[prevPlan].trial_days,
+      usage_limits: cur.subscription?.usage_limits ?? { ...SUBSCRIPTION_PLANS[prevPlan].usage_limits },
+    };
+
+    const incomingSub = (data.subscription ?? {}) as Record<string, unknown>;
+    const nextSub: ShopSubscription = {
+      plan_id: nextPlan,
+      plan_name: planCfg.name,
+      billing_period: (typeof incomingSub.billing_period === 'string' ? incomingSub.billing_period.toUpperCase() : prevSub.billing_period) as ShopSubscription['billing_period'],
+      start_date: typeof incomingSub.start_date === 'string' && incomingSub.start_date ? incomingSub.start_date : prevSub.start_date,
+      expiry_date: incomingSub.expiry_date === null ? null : (typeof incomingSub.expiry_date === 'string' && incomingSub.expiry_date ? incomingSub.expiry_date : prevSub.expiry_date),
+      subscription_status: (typeof incomingSub.subscription_status === 'string' ? incomingSub.subscription_status.toUpperCase() : prevSub.subscription_status) as ShopSubscription['subscription_status'],
+      manually_assigned: true,
+      trial_days: typeof incomingSub.trial_days === 'number' ? Math.max(0, incomingSub.trial_days) : planCfg.trial_days,
+      usage_limits:
+        incomingSub.usage_limits && typeof incomingSub.usage_limits === 'object'
+          ? {
+              max_bills_per_month: typeof (incomingSub.usage_limits as any).max_bills_per_month === 'number' ? (incomingSub.usage_limits as any).max_bills_per_month : null,
+              max_parties: typeof (incomingSub.usage_limits as any).max_parties === 'number' ? (incomingSub.usage_limits as any).max_parties : null,
+              max_stock_items: typeof (incomingSub.usage_limits as any).max_stock_items === 'number' ? (incomingSub.usage_limits as any).max_stock_items : null,
+            }
+          : { ...planCfg.usage_limits },
+      updated_at: nowIso,
+      updated_by: actorId,
+    };
+
+    const prevOverrides = (cur.feature_overrides ?? {}) as Partial<Record<FeatureId, boolean>>;
+    const nextOverridesInput: Partial<Record<FeatureId, boolean | null>> = validatedOverrides ?? prevOverrides;
+    const storedOverrides: Partial<Record<FeatureId, boolean>> = {};
+    for (const fid of FEATURE_IDS) {
+      if (typeof nextOverridesInput[fid] === 'boolean') {
+        storedOverrides[fid] = nextOverridesInput[fid] as boolean;
+      }
+    }
+
+    const prevEntitlements = computeFeatureEntitlements(
+      prevPlan,
+      prevOverrides,
+      cur.feature_entitlements as Partial<Record<FeatureId, FeatureEntitlementState>> | undefined,
+      undefined,
+      undefined,
+      prevTestShop
+    );
+    const nextEntitlements = computeFeatureEntitlements(
+      nextPlan,
+      nextOverridesInput,
+      prevEntitlements,
+      actorId,
+      nowIso,
+      nextTestShop
+    );
+    const nextFlags = entitlementsToFlags(nextEntitlements);
+
+    tx.update(shopRef, {
+      is_test_shop: nextTestShop,
+      plan: nextPlan,
+      subscription: nextSub,
+      feature_overrides: storedOverrides,
+      feature_entitlements: nextEntitlements,
+      feature_flags: nextFlags,
+      updated_at: FieldValue.serverTimestamp(),
+      updated_by: actorId,
+    });
+
+    if (data.adminNotes !== undefined) {
+      const cleanNotes = typeof data.adminNotes === 'string' ? data.adminNotes.trim() || null : null;
+      tx.set(
+        metaRef,
+        {
+          admin_notes: cleanNotes,
+          updated_at: FieldValue.serverTimestamp(),
+          updated_by: actorId,
+        },
+        { merge: true }
+      );
+    }
+
+    return {
+      shopName: String(cur.name ?? ''),
+      prevTestShop,
+      nextTestShop,
+      prevSub,
+      nextSub,
+      prevOverrides,
+      storedOverrides,
+      nextEntitlements,
+      nextFlags,
+    };
+  });
+
+  const changedFeatureOverrides: Record<string, { from: boolean | null; to: boolean | null }> = {};
+  for (const fid of FEATURE_IDS) {
+    const fromVal = typeof result.prevOverrides[fid] === 'boolean' ? result.prevOverrides[fid]! : null;
+    const toVal = typeof result.storedOverrides[fid] === 'boolean' ? result.storedOverrides[fid]! : null;
+    if (fromVal !== toVal) {
+      changedFeatureOverrides[fid] = { from: fromVal, to: toVal };
+    }
+  }
+
+  await writeAdminAudit({
+    actor,
+    action: 'SHOP_SETTINGS_UPDATED',
+    targetShopId: shopId,
+    targetShopName: result.shopName,
+    reason: reasonStr || 'Updated shop configuration',
+    meta: {
+      previous_test_shop: result.prevTestShop,
+      new_test_shop: result.nextTestShop,
+      previous_subscription: result.prevSub,
+      new_subscription: result.nextSub,
+      changed_feature_overrides: changedFeatureOverrides,
+    },
+  });
+
+  return {
+    ok: true,
+    is_test_shop: result.nextTestShop,
+    subscription: result.nextSub,
+    feature_entitlements: result.nextEntitlements,
+    feature_flags: result.nextFlags,
+  };
 });
 
 export const adminUpdateShopMeta = onCall({ cors: true }, async request => {
