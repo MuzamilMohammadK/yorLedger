@@ -567,6 +567,9 @@ test('super admin can update subscription, test-shop mode, entitlements and admi
   const viewer = as('view-1', { admin: true, adminRole: 'viewer' });
   const ownerA = as(A);
 
+  // Owner cannot enable test-shop mode before super admin sets it
+  await assertFails(ownerA.doc('shops/sA').update({ is_test_shop: true }));
+
   // Super admin updates subscription, feature_entitlements, feature_overrides, is_test_shop
   await assertSucceeds(sup.doc('shops/sA').update({
     plan: 'PRO',
@@ -595,7 +598,7 @@ test('super admin can update subscription, test-shop mode, entitlements and admi
   await assertFails(ownerA.doc('adminShopMeta/sA').set({ admin_notes: 'self' }));
   await assertFails(ownerA.doc('shops/sA').update({ plan: 'ENTERPRISE' }));
   await assertFails(ownerA.doc('shops/sA').update({ subscription: { plan_id: 'ENTERPRISE' } }));
-  await assertFails(ownerA.doc('shops/sA').update({ is_test_shop: true }));
+  await assertFails(ownerA.doc('shops/sA').update({ is_test_shop: false }));
   await assertFails(ownerA.doc('shops/sA').update({ feature_entitlements: { ocr_scan: { effective_enabled: true } } }));
   await assertFails(ownerA.doc('shops/sA').update({ feature_overrides: { ocr_scan: true } }));
   await assertFails(ownerA.doc('shops/sA').update({ status: 'SUSPENDED' }));
