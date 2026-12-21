@@ -70,7 +70,7 @@ jobs:
           ./android-twa/build-twa.sh
 
       - name: Upload signed APK & AAB artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: yorledger-android-twa
           path: |
