@@ -51,7 +51,7 @@ test.describe('Feature Entitlements & Real-Time Sync', () => {
     await admin.getByTestId('shop-approve-btn').click();
     await expect(admin.getByTestId('shop-detail-status')).toHaveText('APPROVED');
 
-    await loginAsOwner(owner, ownerEmail, 'Shop@12345');
+    await owner.goto('/#/dashboard');
     await expect(owner).toHaveURL(/#\/dashboard/);
 
     // 1. Toggle ON Advanced Analytics (excluded on FREE plan) -> Admin Override badge appears

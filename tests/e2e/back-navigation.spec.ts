@@ -44,11 +44,11 @@ async function setupApprovedShop(browser: any, projectUse: any, tag: string) {
   const admin = await (await browser.newContext({ ...projectUse })).newPage();
   await loginAsAdminAndOpenShops(admin, adminEmail, 'Admin@12345');
   await openShopFromList(admin, shopName, tag === 'phone');
-  await admin.getByRole('button', { name: 'Approve' }).first().click();
-  await expect(admin.getByText('APPROVED').first()).toBeVisible();
+  await admin.getByTestId('shop-approve-btn').click();
+  await expect(admin.getByTestId('shop-detail-status')).toHaveText('APPROVED');
   await admin.close();
 
-  await loginAsOwner(owner, ownerEmail, 'Shop@12345');
+  await owner.goto('/#/dashboard');
   await expect(owner).toHaveURL(/#\/dashboard/);
   return owner;
 }

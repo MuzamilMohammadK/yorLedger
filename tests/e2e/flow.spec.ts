@@ -208,7 +208,7 @@ test('complete shop journey', async ({ browser }, info) => {
     await openBill('Kanchi Retail');
     await owner.getByRole('button', { name: 'Got money' }).click();
     await owner.getByLabel('Amount ₹').fill('50000');
-    await owner.getByLabel('Who took the cash?').fill('Ravi');
+    await owner.getByTestId('payment-partner-select').selectOption({ index: 1 });
     await snap(owner, 'payment-cash');
     await owner.getByRole('button', { name: 'Save payment' }).click();
     await expect(owner.getByText('Save payment')).toHaveCount(0);

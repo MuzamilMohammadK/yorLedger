@@ -37,12 +37,12 @@ async function registerAndApproveShop(
   await page.getByRole('button', { name: 'Register shop' }).click();
   await expect(page.getByText('Waiting for approval')).toBeVisible();
 
-  await admin.goto('/#/admin/shops');
+  await admin.goto('/#/admin?tab=shops');
   await openShopFromList(admin, opts.shopName, isPhone);
   await admin.getByTestId('shop-approve-btn').click();
   await expect(admin.getByTestId('shop-detail-status')).toHaveText('APPROVED');
 
-  await loginAsOwner(page, opts.email, 'Shop@12345');
+  await page.goto('/#/dashboard');
   await expect(page).toHaveURL(/#\/dashboard/);
   return { ctx, page };
 }

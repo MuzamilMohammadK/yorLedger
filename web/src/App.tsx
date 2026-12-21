@@ -60,7 +60,7 @@ export const App: React.FC = () => {
                 <Route path="/history" element={<HistoryPage />} />
                 <Route path="/dues" element={<DuesPage />} />
                 <Route path="/received-bills" element={<ReceivedBillsPage />} />
-                <Route path="/bills-received" element={<ReceivedBillsPage />} />
+                <Route path="/bills-received" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/stock" element={<StockPage />} />
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/reports" element={<AnalyticsPage />} />
