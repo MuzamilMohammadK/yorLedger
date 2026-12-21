@@ -32,6 +32,9 @@ export const BackNavigationProvider: React.FC<{ children: React.ReactNode }> = (
 
   const layersRef = useRef<BackLayerEntry[]>([]);
   const seqRef = useRef(0);
+  const routeDepthRef = useRef(0);
+  const prevPathRef = useRef(pathname);
+  const goingBackRef = useRef(false);
   const pathnameRef = useRef(pathname);
   const exitConfirmRef = useRef(exitConfirmOpen);
   const navigateRef = useRef(navigate);
@@ -40,8 +43,15 @@ export const BackNavigationProvider: React.FC<{ children: React.ReactNode }> = (
   exitConfirmRef.current = exitConfirmOpen;
   navigateRef.current = navigate;
 
-  // Close exit confirmation if route changes away from a root route.
   useEffect(() => {
+    if (prevPathRef.current !== pathname) {
+      if (goingBackRef.current) {
+        goingBackRef.current = false;
+      } else {
+        routeDepthRef.current += 1;
+      }
+      prevPathRef.current = pathname;
+    }
     if (!ROOT_EXIT_ROUTES.has(pathname) && exitConfirmOpen) {
       setExitConfirmOpen(false);
     }
@@ -59,7 +69,8 @@ export const BackNavigationProvider: React.FC<{ children: React.ReactNode }> = (
 
   const handleBack = useCallback(() => {
     const currentPath = pathnameRef.current;
-    const historyIdx = typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0;
+    const stateIdx = typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0;
+    const historyIdx = Math.max(stateIdx, routeDepthRef.current);
     const layers = layersRef.current;
 
     const action = resolveBackAction({
@@ -86,6 +97,8 @@ export const BackNavigationProvider: React.FC<{ children: React.ReactNode }> = (
     }
 
     if (action === 'go_back') {
+      goingBackRef.current = true;
+      routeDepthRef.current = Math.max(0, routeDepthRef.current - 1);
       navigateRef.current(-1);
       return;
     }

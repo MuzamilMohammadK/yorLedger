@@ -37,7 +37,14 @@ async function registerAndApproveShop(
   await page.getByRole('button', { name: 'Register shop' }).click();
   await expect(page.getByText('Waiting for approval')).toBeVisible();
 
-  await admin.goto('/#/admin?tab=shops');
+  await admin.goto('/#/admin');
+  const openMenu = admin.getByRole('button', { name: 'Open menu' });
+  const shopsBtn = admin.getByRole('button', { name: 'Shops' });
+  await expect(openMenu.or(shopsBtn).first()).toBeVisible();
+  if (await openMenu.isVisible()) {
+    await openMenu.click();
+  }
+  await shopsBtn.first().click();
   await openShopFromList(admin, opts.shopName, isPhone);
   await admin.getByTestId('shop-approve-btn').click();
   await expect(admin.getByTestId('shop-detail-status')).toHaveText('APPROVED');
