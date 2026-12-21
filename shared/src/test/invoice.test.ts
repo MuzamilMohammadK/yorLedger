@@ -6,7 +6,11 @@ import {
   getInvoiceTitle,
   computeHeaderGeometry,
   computeWatermarkLayout,
-  clampWatermarkOpacity
+  clampWatermarkOpacity,
+  validateBankDetails,
+  maskBankAccountNumber,
+  shouldShowBankDetailsOnBill,
+  getBankDetailsBoxGeometry
 } from '../invoice.js';
 
 test('single return uses return_date (not bill date) in DD/MM/YYYY', () => {
@@ -101,4 +105,65 @@ test('watermark layout preserves aspect ratio, clamps opacity, and positions cor
   const br = computeWatermarkLayout({ imgWidth: 100, imgHeight: 100, size: 'SMALL', position: 'BOTTOM_RIGHT' });
   assert.strictEqual(br.width, 45);
   assert.ok(br.x > 140 && br.y > 220);
+});
+
+test('bank details validation normalizes IFSC/account number and rejects invalid inputs', () => {
+  const ok = validateBankDetails({
+    bank_name: ' State Bank of India ',
+    branch: ' Dharmavaram Main ',
+    account_holder_name: ' Sri Lakshmi Silks ',
+    account_number: '1234 5678 9012',
+    ifsc_code: ' sbin0001234 '
+  });
+  assert.strictEqual(ok.valid, true);
+  assert.deepStrictEqual(ok.normalized, {
+    bank_name: 'State Bank of India',
+    branch: 'Dharmavaram Main',
+    account_holder_name: 'Sri Lakshmi Silks',
+    account_number: '123456789012',
+    ifsc_code: 'SBIN0001234'
+  });
+
+  const badIfsc = validateBankDetails({
+    bank_name: 'HDFC Bank',
+    branch: 'MG Road',
+    account_holder_name: 'Owner',
+    account_number: '1234567890',
+    ifsc_code: 'INVALID123'
+  });
+  assert.strictEqual(badIfsc.valid, false);
+  assert.ok(badIfsc.errors.ifsc_code);
+
+  const badAcc = validateBankDetails({
+    bank_name: 'HDFC Bank',
+    branch: 'MG Road',
+    account_holder_name: 'Owner',
+    account_number: '12345',
+    ifsc_code: 'HDFC0001234'
+  });
+  assert.strictEqual(badAcc.valid, false);
+  assert.ok(badAcc.errors.account_number);
+});
+
+test('bank details masking, bill type visibility, and PDF box geometry', () => {
+  assert.strictEqual(maskBankAccountNumber('123456789012'), '••••••••9012');
+  assert.strictEqual(maskBankAccountNumber('1234'), '••••');
+
+  const bank = {
+    bank_name: 'State Bank of India',
+    branch: 'Main Branch',
+    account_holder_name: 'Krishna Silks',
+    account_number: '123456789012',
+    ifsc_code: 'SBIN0001234'
+  };
+  assert.strictEqual(shouldShowBankDetailsOnBill('SALE', bank), true);
+  assert.strictEqual(shouldShowBankDetailsOnBill('JOB_WORK', bank), false);
+  assert.strictEqual(shouldShowBankDetailsOnBill('PURCHASE', bank), false);
+  assert.strictEqual(shouldShowBankDetailsOnBill('SALE', null), false);
+
+  const geom = getBankDetailsBoxGeometry(14);
+  assert.strictEqual(geom.boxX, 14);
+  assert.strictEqual(geom.boxW, 92);
+  assert.ok(geom.labelX > geom.boxX && geom.valueX < geom.boxX + geom.boxW);
+  assert.ok(geom.boxX + geom.boxW < 152, 'left-side bank box must not overlap right-side signature');
 });

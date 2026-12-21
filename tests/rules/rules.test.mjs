@@ -830,3 +830,71 @@ test('gstinRegistry is backend-controlled and read-only to admins', async () => 
   await assertSucceeds(sup.doc('gstinRegistry/37AAACH7409R1Z0').get());
   await assertFails(sup.doc('gstinRegistry/37AAACH7409R1Z0').set({ gstin: '37AAACH7409R1Z0', shop_id: 'sB' }));
 });
+
+test('shop owner can save valid bank_details in settings/invoice; invalid details and other shops are rejected', async () => {
+  const dbA = as(A);
+  const dbB = as(B);
+  const dbP = as(P);
+  const anon = env.unauthenticatedContext().firestore();
+
+  const validBank = {
+    bank_name: 'State Bank of India',
+    branch: 'Dharmavaram Main',
+    account_holder_name: 'Krishna Silks',
+    account_number: '123456789012',
+    ifsc_code: 'SBIN0001234',
+    updated_at: now
+  };
+
+  // Owner A can write and read their own shop's invoice bank_details
+  await assertSucceeds(dbA.doc('shops/sA/settings/invoice').set({ bank_details: validBank }, { merge: true }));
+  await assertSucceeds(dbA.doc('shops/sA/settings/invoice').get());
+
+  // Invalid IFSC or account number is rejected
+  await assertFails(dbA.doc('shops/sA/settings/invoice').set({
+    bank_details: { ...validBank, ifsc_code: 'BADIFSC' }
+  }, { merge: true }));
+  await assertFails(dbA.doc('shops/sA/settings/invoice').set({
+    bank_details: { ...validBank, account_number: '12345' }
+  }, { merge: true }));
+
+  // Other shop, unapproved shop, and signed-out user cannot read or write Shop A's bank_details
+  await assertFails(dbB.doc('shops/sA/settings/invoice').get());
+  await assertFails(dbB.doc('shops/sA/settings/invoice').set({ bank_details: validBank }, { merge: true }));
+  await assertFails(dbP.doc('shops/sP/settings/invoice').set({ bank_details: validBank }, { merge: true }));
+  await assertFails(anon.doc('shops/sA/settings/invoice').get());
+});
+
+test('shop owner can update permitted Shop Profile fields; protected fields and cross-shop access are blocked', async () => {
+  const dbA = as(A);
+  const dbB = as(B);
+
+  // Owner A can update permitted profile fields
+  await assertSucceeds(dbA.doc('shops/sA').update({
+    display_name: 'Shop A Silks',
+    business_username: 'shop_a_silks',
+    business_category: 'Silk & Sarees',
+    description: 'Handwoven silk sarees',
+    established_year: 1998,
+    locations_count: 2,
+    city: 'Dharmavaram',
+    profile_visibility: 'PRIVATE',
+    updated_at: now
+  }));
+
+  // Owner A cannot modify protected GSTIN, legal name, state_code, or approval status
+  await assertFails(dbA.doc('shops/sA').update({ gstin: '27AAACR5055K1Z1' }));
+  await assertFails(dbA.doc('shops/sA').update({ name: 'Forged Legal Name' }));
+  await assertFails(dbA.doc('shops/sA').update({ status: 'SUSPENDED' }));
+  await assertFails(dbA.doc('shops/sA').update({ verified_at: now }));
+
+  // Invalid established_year or gallery > 6 is rejected
+  await assertFails(dbA.doc('shops/sA').update({ established_year: 1800 }));
+  await assertFails(dbA.doc('shops/sA').update({
+    gallery: [1, 2, 3, 4, 5, 6, 7].map(i => ({ id: String(i), url: 'https://x.test/a.jpg', uploaded_at: now }))
+  }));
+
+  // Shop B cannot read or update Shop A's private profile
+  await assertFails(dbB.doc('shops/sA').get());
+  await assertFails(dbB.doc('shops/sA').update({ display_name: 'Hijacked' }));
+});

@@ -26,5 +26,27 @@ service firebase.storage {
         && request.resource.contentType.matches('image/(png|jpeg)');
       allow delete: if isSigOwner();
     }
+    match /shops/{shopId}/profile/{fileName} {
+      function isProfileOwner() {
+        return request.auth != null
+          && firestore.get(/databases/(default)/documents/shops/$(shopId)).data.owner_uid == request.auth.uid;
+      }
+      allow read: if isProfileOwner();
+      allow write: if isProfileOwner()
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg)');
+      allow delete: if isProfileOwner();
+    }
+    match /shops/{shopId}/gallery/{fileName} {
+      function isGalleryOwner() {
+        return request.auth != null
+          && firestore.get(/databases/(default)/documents/shops/$(shopId)).data.owner_uid == request.auth.uid;
+      }
+      allow read: if isGalleryOwner();
+      allow write: if isGalleryOwner()
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg)');
+      allow delete: if isGalleryOwner();
+    }
   }
 }

@@ -288,7 +288,7 @@ export const AppShell: React.FC = () => {
                 }
               }}
             />
-            <NavLink to="/settings" aria-label={t('profile')} title={t('profile')}
+            <NavLink to="/settings?section=profile" aria-label={t('profile')} title={t('profile')}
               className="w-12 h-12 rounded-full flex items-center justify-center">
               <span className="w-10 h-10 rounded-full bg-indigo-700 text-white text-lg font-bold flex items-center justify-center">
                 {(shop?.owner_name ?? '?').trim().charAt(0).toUpperCase()}

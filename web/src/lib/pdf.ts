@@ -8,9 +8,11 @@ import {
   computeInvoiceStatusStamp,
   computeSignatureBox,
   computeWatermarkLayout,
+  getBankDetailsBoxGeometry,
   getInvoiceTitle,
   getMoneySectionHeading,
   getReturnsSectionHeading,
+  shouldShowBankDetailsOnBill,
   type InvoiceSettings,
   type Party,
   type Shop,
@@ -133,7 +135,7 @@ export async function buildBillsPdf(
   options?: BuildPdfOptions
 ): Promise<Blob> {
   const { jsPDF } = await import('jspdf');
-  const inv = options?.invoiceSettings ?? (await api.getShopSettings().catch(() => null))?.invoice_settings;
+  const inv = options?.invoiceSettings ?? (await api.getShopSettings(true).catch(() => null))?.invoice_settings;
   const [{ img: wm, warning: wmWarn }, { img: sigImg, warning: sigWarn }] = await Promise.all([
     inv?.watermark_enabled ? loadImageFromSrc(inv.watermark_data_url || inv.watermark_url, 'Watermark logo') : Promise.resolve({ img: null as LoadedImage | null, warning: undefined as string | undefined }),
     inv?.signature_enabled ? loadImageFromSrc(inv.signature_data_url || inv.signature_url, 'Signature image') : Promise.resolve({ img: null as LoadedImage | null, warning: undefined as string | undefined })
@@ -546,7 +548,8 @@ function drawBill(
 
   y = boxY + 28;
 
-  // 8. Terms, Signature block (bottom right of last page), and Footer
+  // 8. Terms, Bank Details box (bottom left), Signature block (bottom right), and Footer
+  const showBank = shouldShowBankDetailsOnBill(bill.type, inv?.bank_details);
   doc.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(60);
   if (inv?.terms_and_conditions?.trim()) {
     const tLines: string[] = doc.splitTextToSize(inv.terms_and_conditions.trim(), inv?.signature_enabled ? 115 : (R - L));
@@ -555,12 +558,53 @@ function drawBill(
     y += tLines.length * 4 + 3;
   }
 
-  if (inv?.signature_enabled) {
-    const sigBlockHeight = 28;
-    if (y + sigBlockHeight > 276) {
-      addPageWithWatermark();
-      y = 20;
+  const sigBlockHeight = inv?.signature_enabled ? 28 : 0;
+  let bankBoxH = 0;
+  let bankGeom: ReturnType<typeof getBankDetailsBoxGeometry> | null = null;
+  let bankRows: Array<{ label: string; lines: string[] }> = [];
+
+  if (showBank && inv?.bank_details) {
+    const b = inv.bank_details;
+    bankGeom = getBankDetailsBoxGeometry(L);
+    doc.setFont('helvetica', 'bold').setFontSize(7.5);
+    bankRows = [
+      { label: 'Bank Name', lines: doc.splitTextToSize(b.bank_name, bankGeom.valueMaxW) },
+      { label: 'Branch', lines: doc.splitTextToSize(b.branch, bankGeom.valueMaxW) },
+      { label: 'Account Holder', lines: doc.splitTextToSize(b.account_holder_name, bankGeom.valueMaxW) },
+      { label: 'Account Number', lines: doc.splitTextToSize(b.account_number, bankGeom.valueMaxW) },
+      { label: 'IFSC Code', lines: doc.splitTextToSize(b.ifsc_code, bankGeom.valueMaxW) }
+    ];
+    const rowsHeight = bankRows.reduce((acc, r) => acc + Math.max(1, r.lines.length) * bankGeom!.lineHeight + bankGeom!.rowGap, 0);
+    bankBoxH = bankGeom.paddingTop + bankGeom.headingHeight + rowsHeight + bankGeom.paddingBottom;
+  }
+
+  const bottomSectionH = Math.max(bankBoxH, sigBlockHeight);
+  if (bottomSectionH > 0 && y + 2 + bottomSectionH > PAGE_BOTTOM) {
+    addPageWithWatermark();
+    y = 20;
+  }
+
+  if (showBank && bankGeom) {
+    const bankBoxY = Math.max(y + 2, PAGE_BOTTOM - bankBoxH - 4);
+    doc.setFillColor(248, 250, 252).setDrawColor(203, 213, 225).setLineWidth(0.3);
+    doc.roundedRect(bankGeom.boxX, bankBoxY, bankGeom.boxW, bankBoxH, 2, 2, 'FD');
+
+    let by = bankBoxY + bankGeom.paddingTop;
+    doc.setFont('helvetica', 'bold').setFontSize(8).setTextColor(15, 23, 42);
+    doc.text('BANK DETAILS', bankGeom.labelX, by);
+    doc.setDrawColor(226, 232, 240).line(bankGeom.labelX, by + 1.5, bankGeom.valueX, by + 1.5);
+    by += bankGeom.headingHeight;
+
+    for (const row of bankRows) {
+      doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(71, 85, 105);
+      doc.text(row.label, bankGeom.labelX, by);
+      doc.setFont('helvetica', 'bold').setFontSize(7.5).setTextColor(15, 23, 42);
+      doc.text(row.lines, bankGeom.valueX, by, { align: 'right' });
+      by += Math.max(1, row.lines.length) * bankGeom.lineHeight + bankGeom.rowGap;
     }
+  }
+
+  if (inv?.signature_enabled) {
     const sigBaseY = Math.max(y + 2, 240);
     doc.setFont('helvetica', 'bold').setFontSize(8.5).setTextColor(15, 23, 42);
     doc.text(`For ${shop.name}`, R, sigBaseY, { align: 'right' });

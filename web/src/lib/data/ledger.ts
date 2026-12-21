@@ -3,7 +3,7 @@
 // the payment/return record and an audit row are written together, and
 // firestore.rules re-checks the arithmetic.
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch
+  collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch
 } from 'firebase/firestore';
 import {
   CreateBillPayload, CreatePartyPayload, InvoiceSettings, NotificationSettings, AppPreferences,
@@ -12,7 +12,7 @@ import {
   normalizeInvoice, normalizePhone, validateGSTIN, getStateCodeByName, validatePayment,
   validateInitialPayment, computeInitialPaymentSummary,
   validatePolishReceive, wouldVoidCauseNegative, allocatePolishPayments, TallyMovementKind,
-  StockMovementType, PolishingStatus
+  StockMovementType, PolishingStatus, validateShopProfileUpdate
 } from '@yorbalance/shared';
 import { auth, db } from '../firebase';
 import { cache } from './cache';
@@ -741,6 +741,26 @@ export async function saveSettings<T extends object>(shopId: string, docId: 'inv
   return (await getShopSettings(shopId));
 }
 
+export interface ShopProfileStats {
+  salesCount: number;
+  customersCount: number;
+  suppliersCount: number;
+}
+
+export async function getShopProfileStats(shopId: string): Promise<ShopProfileStats> {
+  // Use O(1) Firestore count aggregations so profile statistics never trigger full-collection reads.
+  const [salesSnap, custSnap, supSnap] = await Promise.all([
+    getCountFromServer(query(col(shopId, 'bills'), where('kind', '==', 'SALE'))),
+    getCountFromServer(query(col(shopId, 'parties'), where('type', '==', 'CUSTOMER'))),
+    getCountFromServer(query(col(shopId, 'parties'), where('type', '==', 'SUPPLIER')))
+  ]);
+  return {
+    salesCount: salesSnap.data().count,
+    customersCount: custSnap.data().count,
+    suppliersCount: supSnap.data().count
+  };
+}
+
 export async function updateShopProfile(shopId: string, payload: UpdateShopProfilePayload): Promise<Shop> {
   const s = await getDoc(doc(db, 'shops', shopId));
   const cur = s.data()!;
@@ -748,18 +768,43 @@ export async function updateShopProfile(shopId: string, payload: UpdateShopProfi
     throw new AppError('Changing the registered shop name needs admin review. Please contact support.',
       'NEEDS_REVIEW', { name: 'Needs admin review' }, 403);
   }
+  const validation = validateShopProfileUpdate(payload);
+  if (!validation.valid) {
+    const firstMsg = Object.values(validation.errors)[0] || 'Please check your profile details.';
+    throw new AppError(firstMsg, 'VALIDATION_ERROR', validation.errors);
+  }
   const patch: Record<string, unknown> = { updated_at: serverTimestamp() };
+  if (payload.display_name !== undefined) patch.display_name = payload.display_name?.trim() || null;
+  if (payload.business_username !== undefined) {
+    patch.business_username = payload.business_username
+      ? payload.business_username.trim().toLowerCase().replace(/^@/, '') || null
+      : null;
+  }
+  if (payload.business_category !== undefined) patch.business_category = payload.business_category?.trim() || null;
+  if (payload.business_type !== undefined) patch.business_type = payload.business_type?.trim() || null;
+  if (payload.description !== undefined) patch.description = payload.description?.trim() || null;
+  if (payload.established_year !== undefined) patch.established_year = payload.established_year ?? null;
+  if (payload.locations_count !== undefined) patch.locations_count = payload.locations_count ?? null;
   if (payload.owner_name !== undefined) patch.owner_name = payload.owner_name.trim();
   if (payload.phone !== undefined) {
     const ph = normalizePhone(payload.phone);
     if (!ph) throw new AppError('Enter a 10-digit mobile number', 'VALIDATION_ERROR', { phone: 'Invalid' });
     patch.phone = ph;
   }
+  if (payload.alternate_phone !== undefined) {
+    const alt = payload.alternate_phone?.trim() ? normalizePhone(payload.alternate_phone) : null;
+    patch.alternate_phone = alt;
+  }
   if (payload.email !== undefined) patch.email = payload.email.trim().toLowerCase();
+  if (payload.website !== undefined) patch.website = payload.website?.trim() || null;
   if (payload.address !== undefined) patch.address = payload.address.trim();
-  if (payload.state !== undefined) patch.state = payload.state.trim();
+  if (payload.city !== undefined) patch.city = payload.city?.trim() || null;
   if (payload.pin_code !== undefined) patch.pin_code = payload.pin_code.trim();
+  if (payload.country !== undefined) patch.country = payload.country?.trim() || 'India';
   if (payload.logo_url !== undefined) patch.logo_url = payload.logo_url;
+  if (payload.cover_url !== undefined) patch.cover_url = payload.cover_url;
+  if (payload.gallery !== undefined) patch.gallery = payload.gallery;
+  if (payload.profile_visibility !== undefined) patch.profile_visibility = payload.profile_visibility;
   await updateDoc(doc(db, 'shops', shopId), patch);
   const after = await getDoc(doc(db, 'shops', shopId));
   return shopFromDoc(after.id, after.data()!);

@@ -26,10 +26,16 @@ import {
   Users,
   Plus,
   Edit2,
-  MessageSquare
+  MessageSquare,
+  Landmark,
+  Eye,
+  EyeOff,
+  Lock,
+  ArrowLeft
 } from 'lucide-react';
 import {
   AppPreferences,
+  BankDetails,
   InvoiceSettings,
   NotificationSettings,
   ShopPartner,
@@ -37,7 +43,11 @@ import {
   ShopSettingsData,
   WatermarkPosition,
   WatermarkSize,
-  getStateByCode
+  getStateByCode,
+  hasConfiguredBankDetails,
+  maskBankAccountNumber,
+  normalizeIfscCode,
+  validateBankDetails
 } from '@yorbalance/shared';
 import {
   INSTALLED_BUILD_DATE,
@@ -59,6 +69,8 @@ import { useI18n, LANGUAGES, Lang, DATE_FORMATS, DateFormat, Theme, LANDING_PAGE
 import { api } from '../lib/api';
 import { useLive } from '../lib/useLiveData';
 import { FeedbackSection } from '../components/settings/FeedbackSection';
+import { AppLockSettingsSection } from '../components/settings/AppLockSettingsSection';
+import { ShopProfileSection } from '../components/settings/ShopProfileSection';
 import { auth } from '../lib/firebase';
 import { friendlyAuthError } from '../lib/authErrors';
 import { compressLogo } from '../lib/image';
@@ -66,11 +78,13 @@ import { shareFile } from '../lib/platform';
 
 type Section =
   | 'profile'
+  | 'bank'
   | 'partners'
   | 'gst'
   | 'invoice'
   | 'watermark'
   | 'notifications'
+  | 'applock'
   | 'account'
   | 'prefs'
   | 'backup'
@@ -92,6 +106,7 @@ const SECTION_GROUPS: { group: string; title: string; items: SectionDef[] }[] = 
     title: 'Business Configuration',
     items: [
       { id: 'profile', group: 'A', key: 'set_profile', icon: Store },
+      { id: 'bank', group: 'A', key: 'set_bank', label: 'Bank Details', icon: Landmark },
       { id: 'partners', group: 'A', key: 'set_partners', label: 'Partners', icon: Users },
       { id: 'gst', group: 'A', key: 'set_gst', icon: Receipt },
       { id: 'invoice', group: 'A', key: 'set_invoice', icon: FileText },
@@ -101,7 +116,10 @@ const SECTION_GROUPS: { group: string; title: string; items: SectionDef[] }[] = 
   {
     group: 'B',
     title: 'Account & Security',
-    items: [{ id: 'account', group: 'B', key: 'set_account', icon: KeyRound }]
+    items: [
+      { id: 'applock', group: 'B', key: 'set_applock', label: 'App Lock', icon: Lock },
+      { id: 'account', group: 'B', key: 'set_account', icon: KeyRound }
+    ]
   },
   {
     group: 'C',
@@ -176,8 +194,9 @@ export const SettingsPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialSec = searchParams.get('section') as Section | null;
+  const fromProfile = searchParams.get('from') === 'profile';
   const [section, setSection] = useState<Section>(
-    initialSec && ALL_SECTIONS.some(s => s.id === initialSec) ? initialSec : 'profile'
+    initialSec && ALL_SECTIONS.some(s => s.id === initialSec) ? initialSec : 'bank'
   );
   const [data, setData] = useState<ShopSettingsData | null>(null);
   const [busy, setBusy] = useState(false);
@@ -185,6 +204,16 @@ export const SettingsPage: React.FC = () => {
   const [profile, setProfile] = useState({ owner_name: '', phone: '', email: '', address: '', pin_code: '' });
   const [gstRate, setGstRate] = useState('5');
   const [inv, setInv] = useState<InvoiceSettings | null>(null);
+  const [bankDraft, setBankDraft] = useState<BankDetails>({
+    bank_name: '',
+    branch: '',
+    account_holder_name: '',
+    account_number: '',
+    ifsc_code: ''
+  });
+  const [bankEditing, setBankEditing] = useState(true);
+  const [bankRevealed, setBankRevealed] = useState(false);
+  const [bankErrors, setBankErrors] = useState<Record<string, string>>({});
   const [notif, setNotif] = useState<NotificationSettings | null>(null);
   const [appUpdate, setAppUpdate] = useState<AppUpdateState | null>(null);
   const [manifest, setManifest] = useState<VersionManifest | null>(null);
@@ -216,6 +245,8 @@ export const SettingsPage: React.FC = () => {
     const qSec = searchParams.get('section') as Section | null;
     if (qSec && ALL_SECTIONS.some(s => s.id === qSec)) {
       setSection(qSec);
+    } else if (!qSec) {
+      setSection('bank');
     }
   }, [searchParams]);
 
@@ -256,6 +287,19 @@ export const SettingsPage: React.FC = () => {
       });
       setGstRate(String(d.shop.default_gst_bp / 100));
       setInv(d.invoice_settings);
+      const savedBank = d.invoice_settings.bank_details;
+      if (hasConfiguredBankDetails(savedBank)) {
+        setBankDraft({
+          bank_name: savedBank.bank_name,
+          branch: savedBank.branch,
+          account_holder_name: savedBank.account_holder_name,
+          account_number: savedBank.account_number,
+          ifsc_code: savedBank.ifsc_code
+        });
+        setBankEditing(false);
+      } else {
+        setBankEditing(true);
+      }
       setNotif(d.notification_settings);
     }).catch(e => setMsg({ ok: false, text: e.message }));
   }, []);
@@ -263,8 +307,12 @@ export const SettingsPage: React.FC = () => {
   const selectSection = (id: Section) => {
     setSection(id);
     setMsg(null);
-    if (searchParams.get('section')) {
-      setSearchParams(id === 'profile' ? {} : { section: id }, { replace: true });
+    if (id === 'profile') {
+      setSearchParams({ section: 'profile' });
+    } else if (fromProfile) {
+      setSearchParams({ section: id, from: 'profile' }, { replace: true });
+    } else if (searchParams.get('section')) {
+      setSearchParams({ section: id }, { replace: true });
     }
   };
 
@@ -407,12 +455,54 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  // View A: Standalone Shop Profile (hides Settings sidebar and Settings heading)
+  if (section === 'profile') {
+    return (
+      <div className="md:flex-1 md:min-h-0 md:overflow-y-auto pr-0.5">
+        {!data ? (
+          <div className="p-8 flex justify-center">
+            <Loader2 className="w-7 h-7 animate-spin text-slate-400" />
+          </div>
+        ) : (
+          <ShopProfileSection
+            shop={data.shop}
+            fallbackLogoUrl={inv?.logo_data_url}
+            onOpenSettings={() => navigate('/settings?section=bank&from=profile')}
+            onProfileSaved={async updated => {
+              setData(d => (d ? { ...d, shop: updated } : d));
+              await refreshSession();
+            }}
+            onLogoSynced={async logoUrl => {
+              if (!logoUrl && inv?.logo_data_url) {
+                const r = await api.updateInvoiceSettings({ logo_data_url: null });
+                setInv(r.invoice_settings);
+              }
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // View B: Complete Settings with sidebar
   return (
     <div className="md:flex-1 md:min-h-0 flex flex-col gap-3 md:overflow-hidden">
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">{t('nav_settings')}</h1>
-          <p className="text-xs text-slate-500">ERP administration, business rules, data management &amp; release updates</p>
+        <div className="flex items-center gap-3">
+          {fromProfile && (
+            <button
+              type="button"
+              data-testid="back-to-profile-btn"
+              onClick={() => navigate('/settings?section=profile')}
+              className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Profile
+            </button>
+          )}
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900">{t('nav_settings')}</h1>
+            <p className="text-xs text-slate-500">ERP administration, business rules, data management &amp; release updates</p>
+          </div>
         </div>
         <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-700">
           v{INSTALLED_VERSION} · {INSTALLED_CHANNEL}
@@ -471,48 +561,197 @@ export const SettingsPage: React.FC = () => {
           )}
           {!data && <Loader2 className="w-7 h-7 animate-spin text-slate-400" />}
 
-          {/* A1. Shop Profile */}
-          {data && section === 'profile' && (
-            <div className="space-y-4">
-              {info(t('business_name'), data.shop.name)}
-              {info(t('verification_status'), <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${statusCls}`}>{t(`decision_${shop?.status}` as any) || shop?.status}</span>)}
-              <p className="text-xs text-slate-500">{t('name_needs_review')}</p>
-              <label className={lbl}>{t('owner_name')}<input value={profile.owner_name} onChange={e => setProfile({ ...profile, owner_name: e.target.value })} className={`${field} mt-1`} /></label>
-              <div className="grid sm:grid-cols-2 gap-4">
-                <label className={lbl}>{t('mobile')}<input type="tel" value={profile.phone} onChange={e => setProfile({ ...profile, phone: e.target.value })} className={`${field} mt-1`} /></label>
-                <label className={lbl}>{t('email')}<input type="email" value={profile.email} onChange={e => setProfile({ ...profile, email: e.target.value })} className={`${field} mt-1`} /></label>
-              </div>
-              <label className={lbl}>{t('address')}<textarea rows={2} value={profile.address} onChange={e => setProfile({ ...profile, address: e.target.value })} className={`${field} mt-1 h-auto py-2`} /></label>
-              <div className="grid sm:grid-cols-2 gap-4">
-                {info(t('state'), getStateByCode(data.shop.state_code)?.name)}
-                <label className={lbl}>{t('pin')}<input inputMode="numeric" value={profile.pin_code} onChange={e => setProfile({ ...profile, pin_code: e.target.value.replace(/\D/g, '').slice(0, 6) })} className={`${field} mt-1`} /></label>
-              </div>
-              <div>
-                <p className={lbl}>{t('shop_logo')}</p>
-                <p className="text-xs text-slate-500 mt-0.5">{t('logo_hint')}</p>
-                <div className="mt-2 flex items-center gap-3">
-                  <div className="w-16 h-16 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center">
-                    {inv?.logo_data_url ? <img src={inv.logo_data_url} alt={t('shop_logo')} className="w-full h-full object-contain" /> : <ImagePlus className="w-6 h-6 text-slate-400" />}
+          {/* A1a. Bank Details */}
+          {data && inv && section === 'bank' && (
+            <div className="space-y-4" data-testid="bank-details-section">
+              <p className="text-xs text-slate-600">
+                Configure your shop&apos;s bank account details. Saved details appear automatically in the Bank Details box on generated sales invoice PDFs.
+              </p>
+
+              {hasConfiguredBankDetails(inv.bank_details) && !bankEditing ? (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3" data-testid="saved-bank-details-card">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                    <span className="text-xs font-bold uppercase tracking-wider text-indigo-700">Saved Bank Details</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="toggle-reveal-bank-account-btn"
+                        onClick={() => setBankRevealed(r => !r)}
+                        className="h-8 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
+                      >
+                        {bankRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        {bankRevealed ? 'Hide Account' : 'Reveal Account'}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="edit-bank-details-btn"
+                        onClick={() => {
+                          setBankDraft({
+                            bank_name: inv.bank_details!.bank_name,
+                            branch: inv.bank_details!.branch,
+                            account_holder_name: inv.bank_details!.account_holder_name,
+                            account_number: inv.bank_details!.account_number,
+                            ifsc_code: inv.bank_details!.ifsc_code
+                          });
+                          setBankErrors({});
+                          setBankEditing(true);
+                        }}
+                        className="h-8 px-3 rounded-lg bg-indigo-700 text-white text-xs font-bold hover:bg-indigo-800 inline-flex items-center gap-1.5"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" /> Edit
+                      </button>
+                    </div>
                   </div>
-                  <input
-                    ref={logoInput}
-                    type="file"
-                    accept="image/jpeg,image/png"
-                    className="hidden"
-                    onChange={e => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) run(async () => { const url = await compressLogo(f); const r = await api.updateInvoiceSettings({ logo_data_url: url }); setInv(r.invoice_settings); });
-                    }}
-                  />
-                  <button type="button" onClick={() => logoInput.current?.click()} className="h-10 px-4 rounded-xl border border-indigo-300 text-indigo-800 text-xs font-bold">{inv?.logo_data_url ? t('replace') : t('add_photo')}</button>
-                  {inv?.logo_data_url && (
-                    <button type="button" onClick={() => run(async () => { const r = await api.updateInvoiceSettings({ logo_data_url: null }); setInv(r.invoice_settings); })}
-                      className="h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold flex items-center gap-1"><Trash2 className="w-4 h-4" /> {t('remove')}</button>
-                  )}
+                  <div className="divide-y divide-slate-200/80">
+                    {info('Bank Name', inv.bank_details.bank_name)}
+                    {info('Branch', inv.bank_details.branch)}
+                    {info('Account Holder Name', inv.bank_details.account_holder_name)}
+                    {info(
+                      'Bank Account Number',
+                      <span className="font-mono" data-testid="saved-bank-account-display">
+                        {bankRevealed ? inv.bank_details.account_number : maskBankAccountNumber(inv.bank_details.account_number)}
+                      </span>
+                    )}
+                    {info('IFSC Code', <span className="font-mono">{inv.bank_details.ifsc_code}</span>)}
+                  </div>
                 </div>
-              </div>
-              {saveBtn(() => run(async () => { await api.updateShopProfile(profile); await refreshSession(); }))}
+              ) : (
+                <div className="space-y-4">
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <label className={lbl}>
+                      Bank Name
+                      <input
+                        type="text"
+                        data-testid="bank-name-input"
+                        value={bankDraft.bank_name}
+                        maxLength={120}
+                        placeholder="e.g. State Bank of India"
+                        onChange={e => {
+                          setBankDraft({ ...bankDraft, bank_name: e.target.value });
+                          if (bankErrors.bank_name) setBankErrors({ ...bankErrors, bank_name: '' });
+                        }}
+                        className={`${field} mt-1 ${bankErrors.bank_name ? 'border-rose-500' : ''}`}
+                      />
+                      {bankErrors.bank_name && <span className="block mt-1 text-xs font-medium text-rose-600">{bankErrors.bank_name}</span>}
+                    </label>
+                    <label className={lbl}>
+                      Branch
+                      <input
+                        type="text"
+                        data-testid="bank-branch-input"
+                        value={bankDraft.branch}
+                        maxLength={120}
+                        placeholder="e.g. Dharmavaram Main"
+                        onChange={e => {
+                          setBankDraft({ ...bankDraft, branch: e.target.value });
+                          if (bankErrors.branch) setBankErrors({ ...bankErrors, branch: '' });
+                        }}
+                        className={`${field} mt-1 ${bankErrors.branch ? 'border-rose-500' : ''}`}
+                      />
+                      {bankErrors.branch && <span className="block mt-1 text-xs font-medium text-rose-600">{bankErrors.branch}</span>}
+                    </label>
+                  </div>
+
+                  <label className={lbl}>
+                    Account Holder Name
+                    <input
+                      type="text"
+                      data-testid="bank-holder-input"
+                      value={bankDraft.account_holder_name}
+                      maxLength={120}
+                      placeholder="e.g. Sri Lakshmi Silks"
+                      onChange={e => {
+                        setBankDraft({ ...bankDraft, account_holder_name: e.target.value });
+                        if (bankErrors.account_holder_name) setBankErrors({ ...bankErrors, account_holder_name: '' });
+                      }}
+                      className={`${field} mt-1 ${bankErrors.account_holder_name ? 'border-rose-500' : ''}`}
+                    />
+                    {bankErrors.account_holder_name && <span className="block mt-1 text-xs font-medium text-rose-600">{bankErrors.account_holder_name}</span>}
+                  </label>
+
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <label className={lbl}>
+                      Bank Account Number
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        data-testid="bank-account-input"
+                        value={bankDraft.account_number}
+                        maxLength={18}
+                        placeholder="9 to 18 digit account number"
+                        onChange={e => {
+                          setBankDraft({ ...bankDraft, account_number: e.target.value.replace(/\s+/g, '') });
+                          if (bankErrors.account_number) setBankErrors({ ...bankErrors, account_number: '' });
+                        }}
+                        className={`${field} mt-1 font-mono ${bankErrors.account_number ? 'border-rose-500' : ''}`}
+                      />
+                      {bankErrors.account_number && <span className="block mt-1 text-xs font-medium text-rose-600">{bankErrors.account_number}</span>}
+                    </label>
+                    <label className={lbl}>
+                      IFSC Code
+                      <input
+                        type="text"
+                        data-testid="bank-ifsc-input"
+                        value={bankDraft.ifsc_code}
+                        maxLength={11}
+                        placeholder="e.g. SBIN0001234"
+                        onChange={e => {
+                          setBankDraft({ ...bankDraft, ifsc_code: normalizeIfscCode(e.target.value) });
+                          if (bankErrors.ifsc_code) setBankErrors({ ...bankErrors, ifsc_code: '' });
+                        }}
+                        className={`${field} mt-1 font-mono uppercase ${bankErrors.ifsc_code ? 'border-rose-500' : ''}`}
+                      />
+                      {bankErrors.ifsc_code && <span className="block mt-1 text-xs font-medium text-rose-600">{bankErrors.ifsc_code}</span>}
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      data-testid="save-bank-details-btn"
+                      disabled={busy}
+                      onClick={() => {
+                        const res = validateBankDetails(bankDraft);
+                        if (!res.valid || !res.normalized) {
+                          setBankErrors(res.errors);
+                          setMsg({ ok: false, text: 'Please fix the highlighted bank detail fields.' });
+                          return;
+                        }
+                        setBankErrors({});
+                        run(async () => {
+                          const payload: BankDetails = {
+                            ...res.normalized!,
+                            updated_at: new Date().toISOString()
+                          };
+                          const updated = await api.updateInvoiceSettings({ bank_details: payload });
+                          setInv(updated.invoice_settings);
+                          setBankDraft(payload);
+                          setBankEditing(false);
+                          setBankRevealed(false);
+                        });
+                      }}
+                      className="w-full sm:w-auto h-11 px-6 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+                    >
+                      {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                      Save Bank Details
+                    </button>
+                    {hasConfiguredBankDetails(inv.bank_details) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setBankErrors({});
+                          setBankEditing(false);
+                          setMsg(null);
+                        }}
+                        className="w-full sm:w-auto h-11 px-5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -902,6 +1141,8 @@ export const SettingsPage: React.FC = () => {
           )}
 
           {/* B. Account & Security */}
+          {section === 'applock' && <AppLockSettingsSection />}
+
           {section === 'account' && (
             <div className="space-y-4">
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">

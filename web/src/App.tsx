@@ -1,6 +1,7 @@
 import React from 'react';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { AppLockProvider } from './context/AppLockContext';
 import { BackNavigationProvider } from './context/BackNavigationContext';
 import { InterShopProvider } from './context/InterShopContext';
 import { useI18n } from './i18n';
@@ -33,6 +34,7 @@ export const App: React.FC = () => {
   return (
     <HashRouter>
       <AuthProvider>
+        <AppLockProvider>
         <InterShopProvider>
         <BackNavigationProvider>
           <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -76,6 +78,7 @@ export const App: React.FC = () => {
         </div>
         </BackNavigationProvider>
         </InterShopProvider>
+        </AppLockProvider>
       </AuthProvider>
     </HashRouter>
   );

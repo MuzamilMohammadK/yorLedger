@@ -2,11 +2,14 @@ import React from 'react';
 import { Navigate } from 'react-router-dom';
 import { AppShell } from './layout/AppShell';
 import { useAuth } from '../context/AuthContext';
+import { useAppLock } from '../context/AppLockContext';
+import { AppLockScreen } from './security/AppLockScreen';
 
 export const ProtectedRoute: React.FC = () => {
   const { user, shop, loading, isAdmin } = useAuth();
+  const { ready: lockReady, isLocked } = useAppLock();
 
-  if (loading) {
+  if (loading || !lockReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
@@ -29,6 +32,10 @@ export const ProtectedRoute: React.FC = () => {
 
   if (!shop || shop.status !== 'APPROVED') {
     return <Navigate to="/pending-approval" replace />;
+  }
+
+  if (isLocked) {
+    return <AppLockScreen />;
   }
 
   return <AppShell />;

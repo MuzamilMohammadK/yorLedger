@@ -92,6 +92,34 @@ service cloud.firestore {
     function isOptionalStr(data, key, maxLen) {
       return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
     }
+    function isValidShopProfileFields(data) {
+      return isOptionalStr(data, 'display_name', 120)
+        && isOptionalStr(data, 'business_username', 32)
+        && isOptionalStr(data, 'business_category', 80)
+        && isOptionalStr(data, 'business_type', 60)
+        && isOptionalStr(data, 'description', 500)
+        && isOptionalStr(data, 'city', 80)
+        && isOptionalStr(data, 'country', 60)
+        && isOptionalStr(data, 'website', 200)
+        && isOptionalStr(data, 'alternate_phone', 20)
+        && (!('established_year' in data) || data.established_year == null || (data.established_year is int && data.established_year >= 1900 && data.established_year <= 2100))
+        && (!('locations_count' in data) || data.locations_count == null || (data.locations_count is int && data.locations_count >= 1 && data.locations_count <= 500))
+        && (!('profile_visibility' in data) || data.profile_visibility == null || data.profile_visibility in ['PRIVATE', 'PUBLIC'])
+        && (!('gallery' in data) || data.gallery == null || (data.gallery is list && data.gallery.size() <= 6))
+        && isOptionalStr(data, 'cover_url', 900000)
+        && isOptionalStr(data, 'logo_url', 900000);
+    }
+    function isValidBankDetails(b) {
+      return b is map
+        && b.keys().hasOnly(['bank_name', 'branch', 'account_holder_name', 'account_number', 'ifsc_code', 'updated_at'])
+        && b.keys().hasAll(['bank_name', 'branch', 'account_holder_name', 'account_number', 'ifsc_code'])
+        && b.bank_name is string && b.bank_name.size() >= 2 && b.bank_name.size() <= 120
+        && b.branch is string && b.branch.size() >= 2 && b.branch.size() <= 120
+        && b.account_holder_name is string && b.account_holder_name.size() >= 2 && b.account_holder_name.size() <= 120
+        && b.account_number is string && b.account_number.matches('^[0-9]{9,18}$')
+        && b.ifsc_code is string && b.ifsc_code.matches('^[A-Z]{4}0[A-Z0-9]{6}$')
+        && (!('updated_at' in b) || b.updated_at == null || b.updated_at is timestamp || (b.updated_at is string && b.updated_at.size() <= 64));
+    }
     function isValidShopDirectoryEntry(data, shopId) {
       return data.keys().hasOnly(['shop_id', 'name', 'gstin', 'address', 'state', 'state_code', 'pin_code', 'status', 'updated_at'])
         && data.keys().hasAll(['shop_id', 'name', 'gstin', 'address', 'state', 'state_code', 'status'])
@@ -255,7 +283,8 @@ service cloud.firestore {
         || (approvedOwner(shopId)
           && unchanged(['owner_uid', 'status', 'verified_at', 'verified_by', 'gstin', 'name', 'state_code', 'subscription', 'feature_entitlements', 'feature_overrides', 'feature_flags', 'plan', 'admin_notes', 'is_test_shop', 'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'suspended_by', 'suspended_at', 'suspension_effective_date', 'suspension_expiry_date'])
           && request.resource.data.default_gst_bp is int
-          && request.resource.data.default_gst_bp >= 0 && request.resource.data.default_gst_bp <= 2800);
+          && request.resource.data.default_gst_bp >= 0 && request.resource.data.default_gst_bp <= 2800
+          && isValidShopProfileFields(request.resource.data));
       allow delete: if false;
 
       // §4.6 verification documents (compressed JPEG data URLs). Private: owner + admin only.
@@ -453,7 +482,12 @@ service cloud.firestore {
       // ---------- settings ----------
       match /settings/{docId} {
         allow read: if approvedOwner(shopId);
-        allow write: if approvedOwner(shopId) && docId in ['invoice', 'notifications', 'preferences'];
+        allow write: if approvedOwner(shopId)
+          && docId in ['invoice', 'notifications', 'preferences']
+          && (docId != 'invoice'
+            || !('bank_details' in request.resource.data)
+            || request.resource.data.bank_details == null
+            || isValidBankDetails(request.resource.data.bank_details));
       }
 
       // ---------- shop partners (collectors / payers) ----------

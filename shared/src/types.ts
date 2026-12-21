@@ -4,18 +4,41 @@ export type ShopStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
 export type AdminRole = 'super_admin' | 'trustee' | 'support' | 'viewer';
 export type UserRole = 'OWNER' | 'ADMIN';
 
+export interface ShopGalleryItem {
+  id: string;
+  url: string;
+  caption?: string | null;
+  uploaded_at: string;
+}
+
+export type ProfileVisibility = 'PRIVATE' | 'PUBLIC';
+
 export interface Shop {
   id: string;
   gstin: string;
   name: string;
+  display_name?: string | null;
+  business_username?: string | null;
+  business_category?: string | null;
+  business_type?: string | null;
+  description?: string | null;
+  established_year?: number | null;
+  locations_count?: number | null;
   owner_name: string;
   phone: string;
+  alternate_phone?: string | null;
   email: string;
+  website?: string | null;
   address: string;
+  city?: string | null;
   state?: string;
   state_code: string;
   pin_code?: string;
+  country?: string | null;
   logo_url?: string | null;
+  cover_url?: string | null;
+  gallery?: ShopGalleryItem[];
+  profile_visibility?: ProfileVisibility;
   status: ShopStatus;
   default_gst_bp: number; // In basis points (500 = 5%, 1200 = 12%, 1800 = 18%)
   document_url?: string | null; // Document in JPEG/JPG format
@@ -622,6 +645,15 @@ export interface GSTDashboardData {
 export type WatermarkSize = 'SMALL' | 'MEDIUM' | 'LARGE';
 export type WatermarkPosition = 'CENTER' | 'DIAGONAL' | 'BOTTOM_RIGHT';
 
+export interface BankDetails {
+  bank_name: string;
+  branch: string;
+  account_holder_name: string;
+  account_number: string;
+  ifsc_code: string;
+  updated_at?: string | null;
+}
+
 export interface InvoiceSettings {
   invoice_prefix: string;
   suggested_next_number: number;
@@ -649,6 +681,7 @@ export interface InvoiceSettings {
   qr_expiry_days?: number | null; // null = Never, 90, 365
   show_returns_on_pdf?: boolean;
   show_payments_on_pdf?: boolean;
+  bank_details?: BankDetails | null;
 }
 
 export type InvoiceLinkStatus = 'ACTIVE' | 'DISABLED' | 'EXPIRED';
@@ -697,13 +730,27 @@ export interface ShopSettingsData {
 
 export interface UpdateShopProfilePayload {
   name?: string;
+  display_name?: string | null;
+  business_username?: string | null;
+  business_category?: string | null;
+  business_type?: string | null;
+  description?: string | null;
+  established_year?: number | null;
+  locations_count?: number | null;
   owner_name?: string;
   phone?: string;
+  alternate_phone?: string | null;
   email?: string;
+  website?: string | null;
   address?: string;
+  city?: string | null;
   state?: string;
   pin_code?: string;
+  country?: string | null;
   logo_url?: string | null;
+  cover_url?: string | null;
+  gallery?: ShopGalleryItem[];
+  profile_visibility?: ProfileVisibility;
 }
 
 export interface UpdateGSTSettingsPayload {

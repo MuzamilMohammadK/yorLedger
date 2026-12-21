@@ -626,3 +626,144 @@ export function computeSignatureBox(params: {
   const x = rightEdge - width;
   return { x, y: params.yStart, width, height, rightEdge };
 }
+
+const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+const ACCOUNT_NO_REGEX = /^\d{9,18}$/;
+
+export function normalizeIfscCode(raw: string): string {
+  return String(raw ?? '').trim().toUpperCase();
+}
+
+export function validateIfscCode(raw: string): boolean {
+  return IFSC_REGEX.test(normalizeIfscCode(raw));
+}
+
+export function normalizeAccountNumber(raw: string): string {
+  return String(raw ?? '').trim().replace(/\s+/g, '');
+}
+
+export function validateAccountNumber(raw: string): boolean {
+  return ACCOUNT_NO_REGEX.test(normalizeAccountNumber(raw));
+}
+
+export function maskBankAccountNumber(accountNumber: string): string {
+  const clean = normalizeAccountNumber(accountNumber);
+  if (!clean) return '';
+  if (clean.length <= 4) return '•'.repeat(clean.length);
+  return `${'•'.repeat(clean.length - 4)}${clean.slice(-4)}`;
+}
+
+export function hasConfiguredBankDetails(
+  bank: {
+    bank_name?: string | null;
+    branch?: string | null;
+    account_holder_name?: string | null;
+    account_number?: string | null;
+    ifsc_code?: string | null;
+  } | null | undefined
+): bank is {
+  bank_name: string;
+  branch: string;
+  account_holder_name: string;
+  account_number: string;
+  ifsc_code: string;
+} {
+  if (!bank) return false;
+  return (
+    Boolean(bank.bank_name?.trim()) &&
+    Boolean(bank.branch?.trim()) &&
+    Boolean(bank.account_holder_name?.trim()) &&
+    Boolean(bank.account_number?.trim()) &&
+    Boolean(bank.ifsc_code?.trim())
+  );
+}
+
+export function shouldShowBankDetailsOnBill(
+  billType: string,
+  bank: Parameters<typeof hasConfiguredBankDetails>[0]
+): boolean {
+  return billType === 'SALE' && hasConfiguredBankDetails(bank);
+}
+
+export function validateBankDetails(input: {
+  bank_name?: string | null;
+  branch?: string | null;
+  account_holder_name?: string | null;
+  account_number?: string | null;
+  ifsc_code?: string | null;
+}): {
+  valid: boolean;
+  normalized?: {
+    bank_name: string;
+    branch: string;
+    account_holder_name: string;
+    account_number: string;
+    ifsc_code: string;
+  };
+  errors: Record<string, string>;
+} {
+  const errors: Record<string, string> = {};
+  const bank_name = String(input.bank_name ?? '').trim();
+  const branch = String(input.branch ?? '').trim();
+  const account_holder_name = String(input.account_holder_name ?? '').trim();
+  const account_number = normalizeAccountNumber(String(input.account_number ?? ''));
+  const ifsc_code = normalizeIfscCode(String(input.ifsc_code ?? ''));
+
+  if (bank_name.length < 2 || bank_name.length > 120) {
+    errors.bank_name = 'Enter a valid bank name (2 to 120 characters).';
+  }
+  if (branch.length < 2 || branch.length > 120) {
+    errors.branch = 'Enter a valid branch name (2 to 120 characters).';
+  }
+  if (account_holder_name.length < 2 || account_holder_name.length > 120) {
+    errors.account_holder_name = 'Enter a valid account holder name (2 to 120 characters).';
+  }
+  if (!ACCOUNT_NO_REGEX.test(account_number)) {
+    errors.account_number = 'Enter a valid bank account number (9 to 18 digits).';
+  }
+  if (!IFSC_REGEX.test(ifsc_code)) {
+    errors.ifsc_code = 'Enter a valid 11-character Indian IFSC code (e.g. SBIN0001234).';
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return { valid: false, errors };
+  }
+  return {
+    valid: true,
+    normalized: { bank_name, branch, account_holder_name, account_number, ifsc_code },
+    errors
+  };
+}
+
+export interface BankDetailsBoxLayout {
+  boxX: number;
+  boxW: number;
+  labelX: number;
+  valueX: number;
+  valueMaxW: number;
+  headingHeight: number;
+  paddingTop: number;
+  paddingBottom: number;
+  rowGap: number;
+  lineHeight: number;
+}
+
+export function getBankDetailsBoxGeometry(leftEdge = 14): BankDetailsBoxLayout {
+  const boxX = leftEdge;
+  const boxW = 92;
+  const labelX = boxX + 3;
+  const valueX = boxX + boxW - 3;
+  const valueMaxW = 54;
+  return {
+    boxX,
+    boxW,
+    labelX,
+    valueX,
+    valueMaxW,
+    headingHeight: 5.5,
+    paddingTop: 4.5,
+    paddingBottom: 3,
+    rowGap: 1.4,
+    lineHeight: 3.4
+  };
+}

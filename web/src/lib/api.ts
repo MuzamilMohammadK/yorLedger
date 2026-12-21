@@ -318,15 +318,20 @@ export const api = {
   },
 
   // ---------- Settings ----------
-  getShopSettings: async (): Promise<ShopSettingsData> => {
+  getShopSettings: async (forceRefresh = false): Promise<ShopSettingsData> => {
     const s = await shopReady();
-    if (!settingsCache) settingsCache = await ledger.getShopSettings(s.id);
+    if (forceRefresh || !settingsCache) settingsCache = await ledger.getShopSettings(s.id);
     return { ...settingsCache, shop: activeShop ?? settingsCache.shop };
+  },
+  getShopProfileStats: async () => {
+    const s = await shopReady();
+    return ledger.getShopProfileStats(s.id);
   },
   updateShopProfile: async (payload: UpdateShopProfilePayload) => {
     const s = await shopReady();
     const shop = await ledger.updateShopProfile(s.id, payload);
     activeShop = shop;
+    if (settingsCache) settingsCache = { ...settingsCache, shop };
     return { message: 'Profile saved', shop };
   },
   updateGSTSettings: async (payload: UpdateGSTSettingsPayload) => {
