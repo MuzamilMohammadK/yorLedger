@@ -91,28 +91,46 @@ test.describe('Inter-Shop Bill Receiving & Purchase Inbox', () => {
     });
 
     // Seller creates a customer party and a SALE bill
-    await seller.page.goto('/#/parties');
-    await seller.page.getByRole('button', { name: /add party/i }).click();
-    await seller.page.getByLabel(/name/i).first().fill(buyerName);
-    await seller.page.getByLabel(/gstin/i).fill(buyerGstin);
-    await seller.page.getByRole('button', { name: /save/i }).click();
+    await seller.page.goto('/#/parties?new=1');
+    const dialog = seller.page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId('party-type-customer').click();
+    await seller.page.getByLabel('Shop / business name').fill(buyerName);
+    await seller.page.getByLabel('Owner name').fill(`${buyerName} owner`);
+    await seller.page.getByPlaceholder('98480 12345').fill('9848022332');
+    await seller.page.getByLabel('GSTIN (if they have one)').fill(buyerGstin);
+    await seller.page.getByLabel('Address').fill('Market Road');
+    await seller.page.getByRole('button', { name: 'Save party' }).click();
+    await expect(dialog.getByText(buyerName).first()).toBeVisible();
+    await seller.page.keyboard.press('Escape');
 
     await seller.page.goto('/#/ledger');
-    await seller.page.getByRole('button', { name: /new sale/i }).click();
-    await seller.page.getByLabel(/item/i).first().fill('Banarasi Silk Saree');
-    await seller.page.getByRole('button', { name: /save bill/i }).click();
+    await seller.page.getByRole('tab', { name: 'Sales' }).click();
+    const salePane = seller.page.locator('[role="tabpanel"][aria-hidden="false"]');
+    const combo = salePane.getByRole('combobox', { name: /Who is this bill for/i });
+    await combo.fill(buyerName.split(' ')[0]);
+    await salePane.getByRole('option', { name: new RegExp(buyerName) }).first().click();
+    await salePane.getByPlaceholder('e.g. Silk saree').fill('Banarasi Silk Saree');
+    await salePane.locator('input[inputmode="numeric"]').nth(1).fill('2');
+    await salePane.locator('input[inputmode="decimal"]').first().fill('1500');
+    await salePane.getByRole('button', { name: 'Save bill' }).click();
+    await expect(salePane.getByTestId('bill-saved')).toBeVisible({ timeout: 15000 });
 
     // Automatic delivery occurs on SALE save without any manual Send button
-    await expect(seller.page.getByTestId('auto-delivery-status')).toContainText(buyerName, { timeout: 10000 });
-    await expect(seller.page.getByTestId('auto-delivery-status')).toContainText('Pending Acceptance');
+    await expect(salePane.getByTestId('auto-delivery-status')).toContainText(buyerName, { timeout: 10000 });
+    await expect(salePane.getByTestId('auto-delivery-status')).toContainText('Pending Acceptance');
 
     // Buyer sees badge update in real time without refresh and accepts
-    await expect(buyer.page.getByTestId('sidebar-received-badge')).toHaveText('1', { timeout: 10000 });
+    if (info.project.name === 'desktop') {
+      await expect(buyer.page.getByTestId('sidebar-received-badge')).toHaveText('1', { timeout: 10000 });
+    }
     await buyer.page.goto('/#/received-bills');
+    await expect(buyer.page.getByTestId('inbox-tab-PENDING')).toContainText('Pending (1)', { timeout: 10000 });
     await expect(buyer.page.getByText(sellerName)).toBeVisible();
-    await buyer.page.getByRole('button', { name: /Review/i }).first().click();
-    await buyer.page.getByRole('button', { name: /Accept Bill/i }).click();
-    await buyer.page.getByRole('button', { name: /Confirm & Create Purchase/i }).click();
+    await buyer.page.locator('[data-testid^="exchange-row-"]').first().click();
+    await buyer.page.getByTestId('accept-bill-btn').click();
+    await buyer.page.getByTestId('confirm-accept-bill-btn').click();
+    await expect(buyer.page.getByText(/Accepted invoice #.*created Purchase entry/i)).toBeVisible({ timeout: 10000 });
 
     // Verify accepted status & purchase history
     await expect(buyer.page.getByText(/Accepted/i).first()).toBeVisible({ timeout: 10000 });
