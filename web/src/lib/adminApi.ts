@@ -460,6 +460,21 @@ export const adminApi = {
 
     const batch = writeBatch(db);
     batch.update(sRef, shopPatch);
+    batch.set(
+      doc(db, 'shopDirectory', payload.shopId),
+      {
+        shop_id: payload.shopId,
+        name: String(d.name ?? ''),
+        gstin: String(d.gstin ?? ''),
+        address: String(d.address ?? ''),
+        state: String(d.state ?? ''),
+        state_code: String(d.state_code ?? ''),
+        pin_code: d.pin_code ?? null,
+        status: nextStatus,
+        updated_at: serverTimestamp()
+      },
+      { merge: true }
+    );
     batch.set(doc(collection(db, 'shops', payload.shopId, 'verifications')), {
       submitted_details: { name: d.name, gstin: maskGstin(d.gstin), owner_name: d.owner_name },
       decision: payload.decision,

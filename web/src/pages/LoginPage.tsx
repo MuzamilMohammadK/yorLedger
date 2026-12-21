@@ -18,7 +18,7 @@ export const LoginPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
-  const { loginWithEmail, loginWithGoogle, user, shop } = useAuth();
+  const { loginWithEmail, loginWithGoogle, user, shop, authRedirectError, clearAuthRedirectError } = useAuth();
   const { t, landing } = useI18n();
   const navigate = useNavigate();
 
@@ -54,7 +54,9 @@ export const LoginPage: React.FC = () => {
   };
 
   const handleGoogleLogin = async () => {
+    if (isLoading || isGoogleLoading) return;
     setError(null);
+    clearAuthRedirectError();
     try {
       setIsGoogleLoading(true);
       await loginWithGoogle();
@@ -85,8 +87,8 @@ export const LoginPage: React.FC = () => {
             </p>
           </div>
 
-          {error && (
-            <Alert type="error" message={error} className="mb-5" />
+          {(error || authRedirectError) && (
+            <Alert type="error" message={(error || authRedirectError)!} className="mb-5" />
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -173,9 +175,10 @@ export const LoginPage: React.FC = () => {
               {canUseGoogleSignIn ? (
                 <button
                   type="button"
+                  data-testid="google-login-btn"
                   onClick={handleGoogleLogin}
                   disabled={isLoading || isGoogleLoading}
-                  className="w-full flex items-center justify-center gap-3 px-4 py-2.5 border border-slate-300 rounded-xl bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-sm disabled:opacity-50"
+                  className="w-full min-h-[44px] flex items-center justify-center gap-3 px-4 py-2.5 border border-slate-300 rounded-xl bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 active:bg-slate-100 transition-colors shadow-sm disabled:opacity-50 touch-manipulation relative z-10 cursor-pointer"
                 >
                   <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
                     <path

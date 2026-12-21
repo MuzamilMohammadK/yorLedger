@@ -14,7 +14,7 @@ export const AdminLoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const { loginAsAdmin, loginAsAdminWithGoogle, isAdmin } = useAuth();
+  const { loginAsAdmin, loginAsAdminWithGoogle, isAdmin, authRedirectError, clearAuthRedirectError } = useAuth();
   const navigate = useNavigate();
 
   React.useEffect(() => {
@@ -22,7 +22,9 @@ export const AdminLoginPage: React.FC = () => {
   }, [isAdmin, navigate]);
 
   const run = async (fn: () => Promise<void>) => {
+    if (isLoading) return;
     setError(null);
+    clearAuthRedirectError();
     setIsLoading(true);
     try {
       await fn();
@@ -45,11 +47,11 @@ export const AdminLoginPage: React.FC = () => {
             Only people added by the super admin or a trustee can sign in here. Use the same email you were invited with.
           </p>
 
-          {error && <Alert type="error" message={error} />}
+          {(error || authRedirectError) && <Alert type="error" message={(error || authRedirectError)!} />}
 
           {canUseGoogleSignIn && (
-            <button type="button" onClick={() => run(loginAsAdminWithGoogle)} disabled={isLoading}
-              className="w-full h-12 flex items-center justify-center gap-3 border border-slate-300 rounded-xl bg-white text-base font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50">
+            <button type="button" data-testid="admin-google-login-btn" onClick={() => run(loginAsAdminWithGoogle)} disabled={isLoading}
+              className="w-full h-12 min-h-[44px] flex items-center justify-center gap-3 border border-slate-300 rounded-xl bg-white text-base font-semibold text-slate-800 hover:bg-slate-50 active:bg-slate-100 disabled:opacity-50 touch-manipulation relative z-10 cursor-pointer">
               <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.4 9 5 12 5z" />
                 <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5.1 3.7-8.8z" />

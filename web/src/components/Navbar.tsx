@@ -17,6 +17,8 @@ export const Navbar: React.FC = () => {
     '/ledger',
     '/history',
     '/dues',
+    '/received-bills',
+    '/bills-received',
     '/stock',
     '/analytics',
     '/reports',

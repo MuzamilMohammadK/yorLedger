@@ -48,6 +48,38 @@ test('evaluateUpdateStatus handles up-to-date, upgrade, no-downgrade, required, 
 
   // Minimum supported version -> update_required
   assert.strictEqual(evaluateUpdateStatus('1.5.0', mkManifest('1.7.0', '1.6.0')), 'update_required');
+
+  // Mandatory flag -> update_required when installed < remote
+  const mandatoryManifest = validateVersionManifest({
+    version: '1.0.1',
+    releaseDate: '2026-12-21',
+    mandatory: true,
+    platforms: {
+      android: {
+        downloadUrl: 'https://github.com/MuzamilMohammadK/yorLedger/releases/download/v1.0.1/YorLedger-1.0.1.apk',
+        sha256: 'a'.repeat(64),
+        packageId: 'com.yorledger.app',
+        versionCode: 10001,
+      },
+      windows: {
+        downloadUrl: 'https://github.com/MuzamilMohammadK/yorLedger/releases/download/v1.0.1/YorLedger-1.0.1-win-x64.exe',
+        sha256: 'b'.repeat(64),
+      },
+      web: { url: 'https://yorledger-fbb71.web.app' },
+    },
+    releases: [],
+  });
+  assert.strictEqual(evaluateUpdateStatus('1.0.0', mandatoryManifest), 'update_required');
+  assert.strictEqual(evaluateUpdateStatus('1.0.1', mandatoryManifest), 'up_to_date');
+  assert.strictEqual(mandatoryManifest?.platforms?.android?.downloadUrl?.startsWith('https://'), true);
+
+  // Rejects insecure http:// URLs in platforms
+  const insecureManifest = validateVersionManifest({
+    version: '1.0.2',
+    platforms: { android: { downloadUrl: 'http://insecure.example.com/app.apk' } },
+    releases: [],
+  });
+  assert.strictEqual(insecureManifest?.platforms?.android?.downloadUrl, undefined);
 });
 
 test('validateVersionManifest sorts releases descending and rejects invalid manifests', () => {

@@ -3,12 +3,13 @@ import {
   collection, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp,
   updateDoc, where, writeBatch, Unsubscribe, WriteBatch
 } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import {
   AdminDecisionPayload, INDIAN_STATES, REQUIRED_SHOP_DOCUMENTS, RegisterShopPayload, ResubmitShopPayload,
   SHOP_DOCUMENT_TYPES, Shop, ShopDocument, ShopDocumentType, ShopDocumentUpload, ShopVerification,
   User, UserSession, validateGSTIN, normalizePhone, validatePinCode
 } from '@yorbalance/shared';
-import { auth, db } from '../firebase';
+import { auth, db, functions } from '../firebase';
 import { AppError, toIso } from './util';
 import { resolveAdminRole } from '../adminAccess';
 import { isTransientFirestoreError, reportListenerConnected, reportListenerError } from '../firestoreDiagnostics';
@@ -189,6 +190,36 @@ export async function registerShop(payload: RegisterShopPayload): Promise<{ shop
   const stateCode = validateGSTIN(gstin).stateCode ?? payload.state_code;
 
   const shopId = doc(collection(db, 'shops')).id;
+
+  // Atomically reserve GSTIN in backend-controlled gstinRegistry/{normalizedGSTIN}
+  try {
+    const reserveGstin = httpsCallable<
+      { shopId: string; gstin: string; registrationStatus: string },
+      { ok: boolean }
+    >(functions, 'reserveShopGstin');
+    await reserveGstin({ shopId, gstin, registrationStatus: 'PENDING' });
+  } catch (err: any) {
+    const code = String(err?.code ?? '');
+    if (code.includes('already-exists') || String(err?.message ?? '').includes('already registered')) {
+      throw new AppError(
+        'This GSTIN is already registered with another YorLedger shop. Please verify the GSTIN or contact support.',
+        'DUPLICATE_GSTIN',
+        { gstin: 'This GSTIN is already registered with another YorLedger shop.' },
+        409
+      );
+    }
+    // Fallback check against shopDirectory when Cloud Functions are unavailable (e.g. Spark plan)
+    const dirSnap = await getDocs(query(collection(db, 'shopDirectory'), where('gstin', '==', gstin), limit(1)));
+    if (!dirSnap.empty) {
+      throw new AppError(
+        'This GSTIN is already registered with another YorLedger shop. Please verify the GSTIN or contact support.',
+        'DUPLICATE_GSTIN',
+        { gstin: 'This GSTIN is already registered with another YorLedger shop.' },
+        409
+      );
+    }
+  }
+
   const batch = writeBatch(db);
   batch.set(shopRef(shopId), {
     owner_uid: fbUser.uid,
@@ -222,6 +253,38 @@ export async function resubmitShop(shopId: string, payload: ResubmitShopPayload)
   const stored = (await listShopDocuments(shopId)).map(d => d.type)
     .filter(t => !(payload.removed_documents ?? []).includes(t));
   validateDocuments(payload.documents ?? [], stored);
+
+  if (payload.gstin !== undefined) {
+    const existingSnap = await getDoc(shopRef(shopId));
+    const prevGstin = String(existingSnap.data()?.gstin ?? '').trim().toUpperCase();
+    const nextGstin = payload.gstin.toUpperCase().trim();
+    try {
+      const reserveGstin = httpsCallable<
+        { shopId: string; gstin: string; previousGstin?: string; registrationStatus: string },
+        { ok: boolean }
+      >(functions, 'reserveShopGstin');
+      await reserveGstin({ shopId, gstin: nextGstin, previousGstin: prevGstin, registrationStatus: 'PENDING' });
+    } catch (err: any) {
+      const code = String(err?.code ?? '');
+      if (code.includes('already-exists') || String(err?.message ?? '').includes('already registered')) {
+        throw new AppError(
+          'This GSTIN is already registered with another YorLedger shop. Please verify the GSTIN or contact support.',
+          'DUPLICATE_GSTIN',
+          { gstin: 'This GSTIN is already registered with another YorLedger shop.' },
+          409
+        );
+      }
+      const dirSnap = await getDocs(query(collection(db, 'shopDirectory'), where('gstin', '==', nextGstin), limit(2)));
+      if (dirSnap.docs.some(d => d.id !== shopId)) {
+        throw new AppError(
+          'This GSTIN is already registered with another YorLedger shop. Please verify the GSTIN or contact support.',
+          'DUPLICATE_GSTIN',
+          { gstin: 'This GSTIN is already registered with another YorLedger shop.' },
+          409
+        );
+      }
+    }
+  }
 
   const batch = writeBatch(db);
   const patch: Record<string, unknown> = { status: 'PENDING', updated_at: serverTimestamp() };

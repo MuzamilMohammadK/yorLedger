@@ -6,8 +6,14 @@ import {
   evaluateUpdateStatus,
   validateVersionManifest
 } from '@yorbalance/shared';
+import { isAndroidApp, isDesktopApp, isWebsite, openExternal } from './platform';
 
 export type { ReleaseEntry, VersionManifest } from '@yorbalance/shared';
+
+const REMOTE_MANIFEST_URL = 'https://yorledger-fbb71.web.app/version.json';
+const GITHUB_LATEST_RELEASE_API = 'https://api.github.com/repos/MuzamilMohammadK/yorLedger/releases/latest';
+const GITHUB_RELEASES_PAGE = 'https://github.com/MuzamilMohammadK/yorLedger/releases/latest';
+const DISMISSED_VERSION_KEY = 'yl_dismissed_update_version';
 
 export const INSTALLED_VERSION: string =
   typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.4';
@@ -29,6 +35,8 @@ export interface AppUpdateState {
   waitingWorker: boolean;
   bannerDismissed: boolean;
   canApplyInBrowser: boolean;
+  canApplyUpdate: boolean;
+  platform: 'android' | 'windows' | 'web';
   online: boolean;
   lastCheckedAt: string | null;
   error?: string | null;
@@ -36,9 +44,18 @@ export interface AppUpdateState {
 
 type Listener = (s: AppUpdateState) => void;
 
-function isWebHostedRuntime(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.location.protocol === 'http:' || window.location.protocol === 'https:';
+function currentPlatform(): 'android' | 'windows' | 'web' {
+  if (isAndroidApp) return 'android';
+  if (isDesktopApp) return 'windows';
+  return 'web';
+}
+
+function getDismissedVersion(): string | null {
+  try {
+    return localStorage.getItem(DISMISSED_VERSION_KEY);
+  } catch {
+    return null;
+  }
 }
 
 const listeners = new Set<Listener>();
@@ -52,7 +69,9 @@ let state: AppUpdateState = {
   remoteManifest: null,
   waitingWorker: false,
   bannerDismissed: false,
-  canApplyInBrowser: isWebHostedRuntime(),
+  canApplyInBrowser: isWebsite,
+  canApplyUpdate: true,
+  platform: currentPlatform(),
   online: typeof navigator !== 'undefined' ? navigator.onLine : true,
   lastCheckedAt: null,
   error: null
@@ -80,7 +99,19 @@ export function getAppUpdateState(): AppUpdateState {
 }
 
 export function dismissUpdateBanner() {
+  if (state.status === 'update_required') return; // Mandatory updates cannot be dismissed
+  if (state.latestVersion) {
+    try {
+      localStorage.setItem(DISMISSED_VERSION_KEY, state.latestVersion);
+    } catch {
+      // Ignore storage errors
+    }
+  }
   emit({ bannerDismissed: true });
+}
+
+export function remindMeLater() {
+  dismissUpdateBanner();
 }
 
 export function hasUnsavedWork(): boolean {
@@ -88,17 +119,66 @@ export function hasUnsavedWork(): boolean {
   return Boolean(document.querySelector('[data-unsaved-bill="true"], [data-unsaved-form="true"], [data-jw-dialog], .jw-dialog'));
 }
 
-export async function fetchLatestVersionManifest(): Promise<VersionManifest> {
-  const res = await fetch(`./version.json?_t=${Date.now()}`, { cache: 'no-store' });
+async function fetchManifestFromGithubFallback(): Promise<VersionManifest> {
+  const res = await fetch(GITHUB_LATEST_RELEASE_API, {
+    headers: { Accept: 'application/vnd.github+json' },
+    cache: 'no-store'
+  });
   if (!res.ok) {
     throw new Error(`Could not fetch release metadata (HTTP ${res.status})`);
   }
-  const raw = await res.json();
-  const parsed = validateVersionManifest(raw);
-  if (!parsed) {
-    throw new Error('Invalid release metadata format');
-  }
+  const gh = await res.json();
+  const ver = String(gh?.tag_name ?? '').replace(/^v/i, '');
+  const assets: Array<{ name?: string; browser_download_url?: string }> = Array.isArray(gh?.assets) ? gh.assets : [];
+  const apk = assets.find(a => String(a.name ?? '').endsWith('.apk'));
+  const exe = assets.find(a => String(a.name ?? '').endsWith('.exe'));
+  const parsed = validateVersionManifest({
+    version: ver,
+    releaseDate: String(gh?.published_at ?? '').slice(0, 10),
+    buildId: String(gh?.tag_name ?? ''),
+    channel: 'production',
+    title: String(gh?.name || `YorLedger ${ver}`),
+    platforms: {
+      android: apk?.browser_download_url ? { downloadUrl: apk.browser_download_url, distribution: 'apk' } : undefined,
+      windows: exe?.browser_download_url ? { downloadUrl: exe.browser_download_url, installerName: exe.name } : undefined,
+      web: { url: 'https://yorledger-fbb71.web.app' }
+    },
+    releases: [
+      {
+        version: ver,
+        releaseDate: String(gh?.published_at ?? '').slice(0, 10),
+        title: String(gh?.name || `YorLedger ${ver}`),
+        features: [],
+        fixes: [],
+        improvements: gh?.body ? [String(gh.body).slice(0, 500)] : []
+      }
+    ]
+  });
+  if (!parsed) throw new Error('Invalid GitHub release metadata');
   return parsed;
+}
+
+export async function fetchLatestVersionManifest(): Promise<VersionManifest> {
+  // Web uses same-origin ./version.json; Android APK & Windows Desktop must fetch the remote hosted manifest,
+  // never their locally bundled version.json.
+  const url = isWebsite ? `./version.json?_t=${Date.now()}` : `${REMOTE_MANIFEST_URL}?_t=${Date.now()}`;
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) {
+      throw new Error(`Could not fetch release metadata (HTTP ${res.status})`);
+    }
+    const raw = await res.json();
+    const parsed = validateVersionManifest(raw);
+    if (!parsed) {
+      throw new Error('Invalid release metadata format');
+    }
+    return parsed;
+  } catch (err) {
+    if (!isWebsite) {
+      return await fetchManifestFromGithubFallback();
+    }
+    throw err;
+  }
 }
 
 export async function checkForAppUpdates(): Promise<AppUpdateState> {
@@ -133,13 +213,19 @@ export async function checkForAppUpdates(): Promise<AppUpdateState> {
     const isNewerDiscovery =
       (nextStatus === 'update_available' || nextStatus === 'update_required') &&
       prevLatest !== manifest.version;
+    const dismissed =
+      nextStatus === 'update_required'
+        ? false
+        : isNewerDiscovery
+          ? getDismissedVersion() === manifest.version
+          : state.bannerDismissed;
 
     emit({
       status: nextStatus,
       latestVersion: manifest.version,
       remoteManifest: manifest,
       waitingWorker: waiting,
-      bannerDismissed: isNewerDiscovery ? false : state.bannerDismissed,
+      bannerDismissed: dismissed,
       lastCheckedAt: new Date().toISOString(),
       error: null
     });
@@ -202,9 +288,31 @@ export async function applyAppUpdate(confirmUnsaved?: () => boolean): Promise<bo
   if (hasUnsavedWork()) {
     const ok = confirmUnsaved
       ? confirmUnsaved()
-      : window.confirm('You have unsaved changes. Update and reload now?');
+      : window.confirm('You have unsaved changes. Update now?');
     if (!ok) return false;
   }
+
+  // Android: direct to Play Store listing if Play Store distributed, or signed HTTPS APK download
+  // (Android system package installer handles user confirmation and signing certificate verification).
+  if (isAndroidApp) {
+    const androidInfo = state.remoteManifest?.platforms?.android;
+    const targetUrl =
+      androidInfo?.distribution === 'play_store' && androidInfo.storeUrl
+        ? androidInfo.storeUrl
+        : androidInfo?.downloadUrl || GITHUB_RELEASES_PAGE;
+    openExternal(targetUrl);
+    return true;
+  }
+
+  // Windows Desktop: launch verified HTTPS installer download while preserving %APPDATA% & Firebase session.
+  if (isDesktopApp) {
+    const winInfo = state.remoteManifest?.platforms?.windows;
+    const targetUrl = winInfo?.downloadUrl || GITHUB_RELEASES_PAGE;
+    openExternal(targetUrl);
+    return true;
+  }
+
+  // Web: activate waiting Service Worker or clear Cache Storage and reload.
   if (updateSwFn && state.waitingWorker) {
     await updateSwFn(true);
     return true;

@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Trash2, ShoppingBag, Truck, Scissors, Loader2, CheckCircle2, ChevronDown, ChevronUp, MessageCircle, AlertTriangle, Search, UserPlus, Camera, FileText, Share2, X, Banknote, Landmark, Receipt } from 'lucide-react';
+import { Plus, Trash2, ShoppingBag, Truck, Scissors, Loader2, CheckCircle2, ChevronDown, ChevronUp, MessageCircle, AlertTriangle, Search, UserPlus, Camera, FileText, Share2, X, Banknote, Landmark, Receipt, Send } from 'lucide-react';
 import {
   BillKind, FEATURE_DISABLED_MESSAGE, InitialPaymentDetails, InitialPaymentStatus, Party, Transaction,
   computeInitialPaymentSummary, computeTax, formatPaiseToINR, getStateByCode, normalizeInvoice, validateInitialPayment
@@ -14,6 +14,7 @@ import { useI18n } from '../../i18n';
 import { todayIST } from '../../lib/data/util';
 import { billPdfUrl, openBillPdf, shareBillOnWhatsApp, shareBillPdf } from '../../lib/pdf';
 import { PartyCombobox } from './PartyCombobox';
+import { autoDeliverSaleInvoice, AutoDeliveryResult } from '../../lib/data/interShop';
 
 /** Validate an HSN code: digits only, 4–8 characters. Returns error string or null. */
 function validateHsn(v: string): string | null {
@@ -256,6 +257,8 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
   const [formError, setFormError] = useState<string | null>(null);
   const [nextFree, setNextFree] = useState<number | null>(null);
   const [saved, setSaved] = useState<Transaction | null>(null);
+  const [autoDelivery, setAutoDelivery] = useState<AutoDeliveryResult | null>(null);
+  const [deliveryRetrying, setDeliveryRetrying] = useState(false);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [sharingAction, setSharingAction] = useState<'pdf' | 'share' | 'whatsapp' | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
@@ -475,7 +478,7 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
   };
 
   const reset = () => {
-    setSaved(null); setPdfUrl(null); setSharingAction(null); setShareNotice(null);
+    setSaved(null); setAutoDelivery(null); setPdfUrl(null); setSharingAction(null); setShareNotice(null);
     setItems([emptyItem()]); setInvoiceNo(''); setNotes(''); setRemindOn('');
     setCustomerName(''); setCustomerPhone(''); setShowCustomerSuggestions(false);
     setTaxOverride(''); setErrors({}); setFormError(null); setBillDate(todayIST());
@@ -635,7 +638,18 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
         ...(kind === 'JOB_WORK' ? { initial_payment: buildInitialPayment(preview.grandTotal) } : {})
       });
       setSaved(res.transaction);
+      setAutoDelivery(null);
       onSaved?.(res.transaction);
+      if (shop && kind === 'SALE') {
+        const buyerParty = cache.rawParty(partyId);
+        autoDeliverSaleInvoice({
+          sellerShopId: shop.id,
+          billId: res.transaction.id,
+          buyerGstin: buyerParty?.gstin ?? null,
+          sellerShop: shop,
+          bill: res.transaction,
+        }).then(setAutoDelivery);
+      }
       if (shop) {
         setLinkWarning(false);
         billPdfUrl(shop, res.transaction)
@@ -796,6 +810,59 @@ export const BillForm: React.FC<Props> = ({ parties, kinds = ['SALE', 'PURCHASE'
             {sharingAction === 'whatsapp' ? <Loader2 className="w-5 h-5 animate-spin" /> : <MessageCircle className="w-6 h-6" />}
             {sharingAction === 'whatsapp' ? 'Preparing PDF…' : t('share_whatsapp')}
           </button>
+          {saved.type === 'SALE' && autoDelivery && (
+            <div
+              data-testid="auto-delivery-status"
+              className={`col-span-2 rounded-2xl border p-3 text-sm ${
+                autoDelivery.status === 'DELIVERED'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : autoDelivery.status === 'FAILED'
+                    ? 'bg-rose-50 border-rose-200 text-rose-900'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+              }`}
+            >
+              {autoDelivery.status === 'DELIVERED' && (
+                <div className="flex items-start gap-2">
+                  <Send className="w-4 h-4 mt-0.5 text-emerald-700 shrink-0" />
+                  <div>
+                    <p className="font-bold">Automatically delivered to {autoDelivery.buyerShopName || 'Registered YorLedger Shop'}</p>
+                    <p className="text-xs opacity-80">GSTIN {autoDelivery.buyerGstin} · Status: Pending Acceptance</p>
+                  </div>
+                </div>
+              )}
+              {autoDelivery.status === 'NOT_REGISTERED' && (
+                <p className="text-xs font-medium leading-relaxed">{autoDelivery.message}</p>
+              )}
+              {autoDelivery.status === 'FAILED' && (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-medium">
+                    Invoice saved in Sales History, but automatic inter-shop delivery failed: {autoDelivery.error}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={deliveryRetrying || !shop}
+                    onClick={async () => {
+                      if (!shop) return;
+                      setDeliveryRetrying(true);
+                      const buyerParty = cache.rawParty(saved.party_id);
+                      const r = await autoDeliverSaleInvoice({
+                        sellerShopId: shop.id,
+                        billId: saved.id,
+                        buyerGstin: buyerParty?.gstin ?? null,
+                        sellerShop: shop,
+                        bill: saved,
+                      });
+                      setAutoDelivery(r);
+                      setDeliveryRetrying(false);
+                    }}
+                    className="shrink-0 px-3 py-1.5 rounded-xl bg-rose-700 text-white text-xs font-bold"
+                  >
+                    {deliveryRetrying ? 'Retrying…' : 'Retry Delivery'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <button onClick={reset} data-testid="new-bill" className="h-14 rounded-2xl border-2 border-slate-300 text-base font-bold">{t('new_bill')}</button>
           {onDone && <button onClick={onDone} className="h-14 rounded-2xl border-2 border-slate-300 text-base font-bold">{t('done')}</button>}
         </div>

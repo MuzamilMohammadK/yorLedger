@@ -662,3 +662,162 @@ test('adminAudit is append-only for admins and inaccessible to shop owners', asy
   await assertFails(ownerA.doc('adminAudit/a1').get());
   await assertFails(ownerA.doc('adminAudit/a2').set({ admin_uid: A, action: 'FORGED' }));
 });
+
+// ---------------- inter-shop bill exchange ----------------
+
+const validExchange = (overrides = {}) => ({
+  exchange_id: 'sA__b1',
+  seller_shop_id: 'sA',
+  buyer_shop_id: 'sB',
+  seller_uid: A,
+  seller_shop_name_snapshot: `Shop ${A}`,
+  seller_gstin_snapshot: '37AAACH7409R1Z0',
+  seller_address_snapshot: 'a',
+  seller_state_snapshot: 'Andhra Pradesh',
+  seller_state_code_snapshot: '37',
+  buyer_shop_name_snapshot: `Shop ${B}`,
+  buyer_gstin_snapshot: '37AAACH7409R1Z0',
+  buyer_address_snapshot: 'a',
+  buyer_state_snapshot: 'Andhra Pradesh',
+  buyer_state_code_snapshot: '37',
+  original_invoice_id: 'b1',
+  original_invoice_number: 'INV-1',
+  invoice_no_num: 1,
+  invoice_prefix: 'INV-',
+  invoice_date: '2026-12-20',
+  due_date: null,
+  payment_terms: null,
+  invoice_snapshot: {
+    items: [{ name: 'Saree', qty: 2, rate: 100000, line_total: 200000 }],
+    gst_bp: 500,
+    tax_mode: 'INTRA',
+    subtotal: 200000,
+    discount_total: 0,
+    taxable_amount: 200000,
+    cgst: 5000,
+    sgst: 5000,
+    igst: 0,
+    other_charges: 0,
+    round_off: 0,
+    grand_total: 210000,
+    notes: null
+  },
+  invoice_total: 210000,
+  status: 'PENDING_ACCEPTANCE',
+  sent_at: now,
+  delivered_at: now,
+  accepted_at: null,
+  accepted_by: null,
+  rejected_at: null,
+  rejected_by: null,
+  rejection_reason: null,
+  dispute_details: null,
+  cancelled_at: null,
+  cancelled_by: null,
+  cancellation_reason: null,
+  purchase_entry_id: null,
+  schema_version: 1,
+  ...overrides
+});
+
+test('shopDirectory allows owner sync with matching shop fields and blocks spoofing', async () => {
+  const dbA = as(A);
+  const dbB = as(B);
+
+  await assertSucceeds(dbA.doc('shopDirectory/sA').set({
+    shop_id: 'sA',
+    name: `Shop ${A}`,
+    gstin: '37AAACH7409R1Z0',
+    address: 'a',
+    state: 'Andhra Pradesh',
+    state_code: '37',
+    pin_code: '522001',
+    status: 'APPROVED',
+    updated_at: now
+  }));
+  await assertSucceeds(dbB.doc('shopDirectory/sA').get());
+
+  // Cannot spoof another shop's directory entry or mismatched GSTIN
+  await assertFails(dbB.doc('shopDirectory/sA').set({
+    shop_id: 'sA', name: 'Fake', gstin: '37AAACH7409R1Z0', address: 'a',
+    state: 'Andhra Pradesh', state_code: '37', status: 'APPROVED', updated_at: now
+  }));
+  await assertFails(dbA.doc('shopDirectory/sA').set({
+    shop_id: 'sA', name: `Shop ${A}`, gstin: '27AAACR5055K1Z7', address: 'a',
+    state: 'Maharashtra', state_code: '27', status: 'APPROVED', updated_at: now
+  }));
+  await assertFails(dbA.doc('shopDirectory/sA').delete());
+});
+
+test('interShopInvoices blocks direct client creation and enforces isolation and atomic acceptance', async () => {
+  const dbA = as(A);
+  const dbB = as(B);
+  const dbC = as('user-c');
+
+  // Direct client creation of exchange docs is blocked (must go through deliverInterShopInvoice backend)
+  await assertFails(dbA.doc('interShopInvoices/sA__b1').set(validExchange({ buyer_shop_id: 'sA' })));
+  await assertFails(dbA.doc('interShopInvoices/sA__b1').set(validExchange({ buyer_shop_id: 'sP' })));
+  await assertFails(dbA.doc('interShopInvoices/sA__b1').set(validExchange()));
+
+  // Seed exchange record as trusted backend Admin SDK
+  await env.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().doc('interShopInvoices/sA__b1').set(validExchange());
+  });
+
+  // Clients cannot forge SENT events directly; non-SENT participant events are append-only
+  await assertFails(dbA.doc('interShopInvoices/sA__b1/events/e1').set({
+    id: 'e1', type: 'SENT', actor_uid: A, actor_shop_id: 'sA', note: 'Forged', at: now
+  }));
+  await assertSucceeds(dbB.doc('interShopInvoices/sA__b1/events/e2').set({
+    id: 'e2', type: 'DELIVERED', actor_uid: B, actor_shop_id: 'sB', note: 'Viewed', at: now
+  }));
+  await assertFails(dbB.doc('interShopInvoices/sA__b1/events/e2').update({ note: 'Tamper' }));
+  await assertFails(dbB.doc('interShopInvoices/sA__b1/events/e2').delete());
+
+  // Unrelated shop cannot read or update
+  await assertFails(dbC.doc('interShopInvoices/sA__b1').get());
+  await assertFails(dbC.doc('interShopInvoices/sA__b1').update({ status: 'REJECTED', rejection_reason: 'Hack' }));
+
+  // Buyer cannot accept without atomically creating purchase bill
+  await assertFails(dbB.doc('interShopInvoices/sA__b1').update({
+    status: 'ACCEPTED', accepted_at: now, accepted_by: B, purchase_entry_id: 'pur1'
+  }));
+
+  // Buyer can accept atomically with PURCHASE bill creation
+  const batch = dbB.batch();
+  batch.set(dbB.doc('shops/sB/bills/pur1'), bill('PURCHASE', 1, { party_type: 'SUPPLIER', exchange_id: 'sA__b1' }));
+  batch.update(dbB.doc('interShopInvoices/sA__b1'), {
+    status: 'ACCEPTED', accepted_at: now, accepted_by: B, purchase_entry_id: 'pur1'
+  });
+  await assertSucceeds(batch.commit());
+
+  // Duplicate acceptance or seller cancellation after acceptance is rejected
+  await assertFails(dbB.doc('interShopInvoices/sA__b1').update({
+    status: 'REJECTED', rejected_at: now, rejected_by: B, rejection_reason: 'Too late'
+  }));
+  await assertFails(dbA.doc('interShopInvoices/sA__b1').update({
+    status: 'CANCELLED', cancelled_at: now, cancelled_by: A, cancellation_reason: 'Cancel'
+  }));
+});
+
+test('interShopInvoices allows existence check on non-existent doc for signed-in users and blocks unauthenticated', async () => {
+  const dbA = as(A);
+  const anon = env.unauthenticatedContext().firestore();
+  await assertSucceeds(dbA.doc('interShopInvoices/sA__doesnotexist').get());
+  await assertFails(anon.doc('interShopInvoices/sA__doesnotexist').get());
+});
+
+test('gstinRegistry is backend-controlled and read-only to admins', async () => {
+  const dbA = as(A);
+  const sup = as('sup-1', { admin: true, adminRole: 'super_admin' });
+  await env.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().doc('gstinRegistry/37AAACH7409R1Z0').set({
+      gstin: '37AAACH7409R1Z0', shop_id: 'sA', registration_status: 'APPROVED', created_at: now, updated_at: now
+    });
+  });
+
+  await assertFails(dbA.doc('gstinRegistry/37AAACH7409R1Z0').get());
+  await assertFails(dbA.doc('gstinRegistry/37AAACH7409R1Z0').set({ gstin: '37AAACH7409R1Z0', shop_id: 'sB' }));
+  await assertSucceeds(sup.doc('gstinRegistry/37AAACH7409R1Z0').get());
+  await assertFails(sup.doc('gstinRegistry/37AAACH7409R1Z0').set({ gstin: '37AAACH7409R1Z0', shop_id: 'sB' }));
+});

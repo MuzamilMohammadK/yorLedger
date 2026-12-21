@@ -51,6 +51,7 @@ import {
   checkForAppUpdates,
   clearAppCacheAndReload,
   fetchLatestVersionManifest,
+  remindMeLater,
   subscribeAppUpdate
 } from '../lib/appUpdate';
 import { useAuth } from '../context/AuthContext';
@@ -235,6 +236,13 @@ export const SettingsPage: React.FC = () => {
       }
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Automatically check for updates whenever the user opens App Update & Releases
+  useEffect(() => {
+    if (section === 'update') {
+      checkForAppUpdates().catch(() => {});
+    }
+  }, [section]);
 
   useEffect(() => {
     api.getShopSettings().then(d => {
@@ -1118,14 +1126,32 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               {updateAvailable && (
-                <div className="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-950 space-y-1" data-testid="update-available-card">
+                <div
+                  className={`p-3.5 rounded-xl border space-y-1 ${
+                    appUpdate?.status === 'update_required'
+                      ? 'border-rose-300 bg-rose-50 text-rose-950'
+                      : 'border-indigo-200 bg-indigo-50 text-indigo-950'
+                  }`}
+                  data-testid="update-available-card"
+                >
                   <p className="text-sm font-bold flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-indigo-700" /> Update Available
+                    <Sparkles className={`w-4 h-4 ${appUpdate?.status === 'update_required' ? 'text-rose-700' : 'text-indigo-700'}`} />
+                    {appUpdate?.status === 'update_required' ? 'Mandatory Update Required' : 'Update Available'}
                   </p>
                   <p className="text-xs">
                     Installed version: <b>v{INSTALLED_VERSION}</b> · Latest version: <b>v{appUpdate?.latestVersion ?? INSTALLED_VERSION}</b>
                   </p>
-                  {manifest?.title && <p className="text-xs text-indigo-900">{manifest.title}</p>}
+                  {manifest?.title && <p className="text-xs opacity-90">{manifest.title}</p>}
+                  {appUpdate?.platform === 'android' && manifest?.platforms?.android?.sha256 && (
+                    <p className="text-[11px] font-mono opacity-75 break-all">
+                      APK SHA-256: {manifest.platforms.android.sha256}
+                    </p>
+                  )}
+                  {appUpdate?.platform === 'windows' && manifest?.platforms?.windows?.sha256 && (
+                    <p className="text-[11px] font-mono opacity-75 break-all">
+                      EXE SHA-256: {manifest.platforms.windows.sha256}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -1160,7 +1186,7 @@ export const SettingsPage: React.FC = () => {
                     View Release Notes
                   </button>
                 )}
-                {updateAvailable && (appUpdate?.canApplyInBrowser || appUpdate?.waitingWorker) && (
+                {updateAvailable && (
                   <button
                     type="button"
                     data-testid="update-now-btn"
@@ -1168,6 +1194,16 @@ export const SettingsPage: React.FC = () => {
                     className="h-10 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
                   >
                     Update Now
+                  </button>
+                )}
+                {appUpdate?.status === 'update_available' && !appUpdate.bannerDismissed && (
+                  <button
+                    type="button"
+                    data-testid="remind-later-btn"
+                    onClick={() => remindMeLater()}
+                    className="h-10 px-4 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+                  >
+                    Remind Me Later
                   </button>
                 )}
                 <button

@@ -402,6 +402,29 @@ export const adminDecideShop = onCall({ cors: true }, async request => {
     });
   }
 
+  const normalizedGstin = String(d.gstin ?? '').trim().toUpperCase();
+  if (normalizedGstin) {
+    batch.set(db.collection('shopDirectory').doc(shopId), {
+      shop_id: shopId,
+      name: String(d.name ?? ''),
+      gstin: normalizedGstin,
+      address: String(d.address ?? ''),
+      state: String(d.state ?? ''),
+      state_code: String(d.state_code ?? ''),
+      pin_code: d.pin_code ?? null,
+      status: nextStatus,
+      updated_at: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    if (normalizedGstin.length === 15) {
+      batch.set(db.collection('gstinRegistry').doc(normalizedGstin), {
+        gstin: normalizedGstin,
+        shop_id: shopId,
+        registration_status: nextStatus,
+        updated_at: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+  }
+
   await batch.commit();
 
   await writeAdminAudit({

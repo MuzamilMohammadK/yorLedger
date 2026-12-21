@@ -10,6 +10,31 @@ export interface ReleaseEntry {
   minSupportedVersion?: string;
 }
 
+export interface PlatformAndroidUpdate {
+  downloadUrl?: string;
+  storeUrl?: string;
+  sha256?: string;
+  packageId?: string;
+  versionCode?: number;
+  distribution?: 'apk' | 'play_store';
+}
+
+export interface PlatformWindowsUpdate {
+  downloadUrl?: string;
+  sha256?: string;
+  installerName?: string;
+}
+
+export interface PlatformWebUpdate {
+  url?: string;
+}
+
+export interface VersionManifestPlatforms {
+  android?: PlatformAndroidUpdate;
+  windows?: PlatformWindowsUpdate;
+  web?: PlatformWebUpdate;
+}
+
 export interface VersionManifest {
   version: string;
   releaseDate: string;
@@ -17,6 +42,8 @@ export interface VersionManifest {
   channel: 'production' | 'staging' | 'development';
   title: string;
   minSupportedVersion?: string;
+  mandatory?: boolean;
+  platforms?: VersionManifestPlatforms;
   releases: ReleaseEntry[];
 }
 
@@ -58,6 +85,49 @@ function asStringArray(v: unknown): string[] {
   return v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
 }
 
+function asHttpsUrl(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const trimmed = v.trim();
+  if (!trimmed.startsWith('https://')) return undefined;
+  return trimmed;
+}
+
+function asSha256(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const trimmed = v.trim().toLowerCase();
+  return /^[a-f0-9]{64}$/.test(trimmed) ? trimmed : undefined;
+}
+
+function parsePlatforms(raw: unknown): VersionManifestPlatforms | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const p = raw as Record<string, unknown>;
+  const out: VersionManifestPlatforms = {};
+  if (p.android && typeof p.android === 'object') {
+    const a = p.android as Record<string, unknown>;
+    out.android = {
+      downloadUrl: asHttpsUrl(a.downloadUrl),
+      storeUrl: asHttpsUrl(a.storeUrl),
+      sha256: asSha256(a.sha256),
+      packageId: typeof a.packageId === 'string' ? a.packageId.trim() : undefined,
+      versionCode: typeof a.versionCode === 'number' && Number.isInteger(a.versionCode) ? a.versionCode : undefined,
+      distribution: a.distribution === 'play_store' ? 'play_store' : 'apk',
+    };
+  }
+  if (p.windows && typeof p.windows === 'object') {
+    const w = p.windows as Record<string, unknown>;
+    out.windows = {
+      downloadUrl: asHttpsUrl(w.downloadUrl),
+      sha256: asSha256(w.sha256),
+      installerName: typeof w.installerName === 'string' ? w.installerName.trim() : undefined,
+    };
+  }
+  if (p.web && typeof p.web === 'object') {
+    const wb = p.web as Record<string, unknown>;
+    out.web = { url: asHttpsUrl(wb.url) };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** Validates untrusted remote version.json without executing any code. */
 export function validateVersionManifest(raw: unknown): VersionManifest | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -93,6 +163,9 @@ export function validateVersionManifest(raw: unknown): VersionManifest | null {
     }))
     .sort((a, b) => compareSemver(b.version, a.version));
 
+  const mandatory = obj.mandatory === true;
+  const platforms = parsePlatforms(obj.platforms);
+
   return {
     version: obj.version.replace(/^v/i, ''),
     releaseDate,
@@ -100,6 +173,8 @@ export function validateVersionManifest(raw: unknown): VersionManifest | null {
     channel,
     title,
     minSupportedVersion,
+    mandatory,
+    platforms,
     releases,
   };
 }
@@ -119,7 +194,7 @@ export function evaluateUpdateStatus(
     return 'update_required';
   }
   const cmp = compareSemver(installedVersion, remote.version);
-  if (cmp < 0) return 'update_available';
+  if (cmp < 0) return remote.mandatory ? 'update_required' : 'update_available';
   if (cmp === 0 && opts?.waitingWorker) return 'update_available';
   return 'up_to_date';
 }

@@ -40,7 +40,7 @@ if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
 
 export const app = getApps()[0] ?? initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const functions = getFunctions(app);
+export const functions = getFunctions(app, 'us-central1');
 export const storage = getStorage(app);
 
 // Offline cache: reads are served locally and writes are queued while the shop

@@ -20,3 +20,4 @@ export * from './version.js';
 export * from './partnerReport.js';
 export * from './notifications.js';
 export * from './subscriptions.js';
+export * from './interShop.js';

@@ -126,6 +126,8 @@ const Harness: React.FC = () => {
         isApproved: true,
         isPending: false,
         isRejected: false,
+        authRedirectError: null,
+        clearAuthRedirectError: () => { },
         loginWithEmail: async () => { },
         loginWithGoogle: async () => { },
         loginAsAdmin: async () => { },

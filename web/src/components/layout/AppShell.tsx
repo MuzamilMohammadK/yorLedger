@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Home, Users, Plus, Wallet, Menu, ScrollText, BarChart3, Settings, LogOut, Bell, Languages, BookOpen, Boxes, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Home, Users, Plus, Wallet, Menu, ScrollText, BarChart3, Settings, LogOut, Bell, Languages, BookOpen, Boxes, PanelLeftClose, PanelLeftOpen, Inbox } from 'lucide-react';
 import { BillKind, Party, AdminAnnouncementConfig, formatPaiseToINR } from '@yorbalance/shared';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
@@ -22,6 +22,7 @@ import { ScanBillSheet } from '../scan/ScanBillSheet';
 import { startReminders } from '../../lib/reminders';
 import { isAndroidApp } from '../../lib/platform';
 import { useFeature } from '../ui/FeatureGate';
+import { useInterShop } from '../../context/InterShopContext';
 import { NotificationCentre } from './NotificationCentre';
 import {
   ConnectionState,
@@ -50,6 +51,7 @@ const NAV = [
   { to: '/ledger', key: 'nav_ledger', icon: BookOpen },
   { to: '/history', key: 'nav_history', icon: ScrollText },
   { to: '/dues', key: 'nav_dues', icon: Wallet },
+  { to: '/received-bills', key: 'nav_received_bills', label: 'Received Bills', icon: Inbox },
   { to: '/stock', key: 'nav_stock', icon: Boxes },
   { to: '/reports', key: 'nav_reports', icon: BarChart3 },
   { to: '/settings', key: 'nav_settings', icon: Settings }
@@ -57,11 +59,12 @@ const NAV = [
 // Phone bottom bar: Dashboard, Parties, Ledger (centre), Dues, More (History, Stock, Reports, Settings).
 const BOTTOM_LEFT = [NAV[0], NAV[1]];
 const BOTTOM_RIGHT = NAV[4];
-const EXTRA = [NAV[3], NAV[5], NAV[6], NAV[7]];
+const EXTRA = [NAV[3], NAV[5], NAV[6], NAV[7], NAV[8]];
 
 /** Frame for every signed-in, approved shop screen. */
 export const AppShell: React.FC = () => {
   const { shop, logout, isApproved } = useAuth();
+  const { pendingReceivedCount } = useInterShop();
   const canAccessStock = useFeature('stock_management');
   const visibleNav = NAV.filter(item => item.to !== '/stock' || canAccessStock);
   const visibleExtra = EXTRA.filter(item => item.to !== '/stock' || canAccessStock);
@@ -187,12 +190,22 @@ export const AppShell: React.FC = () => {
             className={`h-11 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-bold flex items-center justify-center gap-1.5 mb-1 ${sidebarCollapsed ? 'px-0' : 'px-3'}`}>
             <Plus className="w-5 h-5 shrink-0" />{!sidebarCollapsed && <span>{t('nav_new_bill')}</span>}
           </button>
-          {visibleNav.map(({ to, key, icon: Icon }) => (
-            <NavLink key={to} to={to} title={t(key)} className={navCls}>
-              <Icon className="w-4 h-4 shrink-0" />
-              {!sidebarCollapsed && <span className="truncate flex-1">{t(key)}</span>}
-            </NavLink>
-          ))}
+          {visibleNav.map(item => {
+            const Icon = item.icon;
+            const label = 'label' in item ? item.label : t(item.key as any);
+            const showBadge = item.to === '/received-bills' && pendingReceivedCount > 0;
+            return (
+              <NavLink key={item.to} to={item.to} title={label} className={navCls}>
+                <Icon className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span className="truncate flex-1">{label}</span>}
+                {!sidebarCollapsed && showBadge && (
+                  <span data-testid="sidebar-received-badge" className="px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+                    {pendingReceivedCount}
+                  </span>
+                )}
+              </NavLink>
+            );
+          })}
           <div className="mt-auto space-y-2 pt-2 border-t border-slate-100">
             {!sidebarCollapsed ? (
               <label className="flex items-center gap-2 px-1 text-xs font-semibold text-slate-600">
@@ -374,8 +387,13 @@ export const AppShell: React.FC = () => {
           <NavLink to={BOTTOM_RIGHT.to} className={({ isActive }) => `flex flex-col items-center gap-1 text-xs font-semibold ${isActive ? 'text-indigo-700' : 'text-slate-500'}`}>
             <Wallet className="w-6 h-6" />{t(BOTTOM_RIGHT.key)}
           </NavLink>
-          <button onClick={() => setMoreOpen(true)} className="flex flex-col items-center gap-1 text-xs font-semibold text-slate-500">
+          <button onClick={() => setMoreOpen(true)} className="relative flex flex-col items-center gap-1 text-xs font-semibold text-slate-500">
             <Menu className="w-6 h-6" />{t('nav_more')}
+            {pendingReceivedCount > 0 && (
+              <span className="absolute top-0 right-2 min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-700 text-white text-[10px] font-bold flex items-center justify-center">
+                {pendingReceivedCount}
+              </span>
+            )}
           </button>
         </nav>
       </div>
@@ -383,11 +401,21 @@ export const AppShell: React.FC = () => {
       {moreOpen && (
         <Sheet title={t('nav_more')} onClose={() => setMoreOpen(false)}>
           <div className="p-4 space-y-2">
-            {visibleExtra.map(({ to, key, icon: Icon }) => (
-              <NavLink key={to} to={to} onClick={() => setMoreOpen(false)} className={navCls}>
-                <Icon className="w-5 h-5" /> <span className="flex-1">{t(key)}</span>
-              </NavLink>
-            ))}
+            {visibleExtra.map(item => {
+              const Icon = item.icon;
+              const label = 'label' in item ? item.label : t(item.key as any);
+              const showBadge = item.to === '/received-bills' && pendingReceivedCount > 0;
+              return (
+                <NavLink key={item.to} to={item.to} onClick={() => setMoreOpen(false)} className={navCls}>
+                  <Icon className="w-5 h-5" /> <span className="flex-1">{label}</span>
+                  {showBadge && (
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold">
+                      {pendingReceivedCount}
+                    </span>
+                  )}
+                </NavLink>
+              );
+            })}
             <p className="pt-3 text-base font-semibold text-slate-600 flex items-center gap-2"><Languages className="w-5 h-5" /> {t('language')}</p>
             {langPicker}
             <button onClick={doLogout} className="w-full mt-3 h-12 rounded-xl border-2 border-slate-200 text-base font-semibold text-rose-700 flex items-center justify-center gap-2">

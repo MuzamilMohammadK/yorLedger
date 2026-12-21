@@ -19,6 +19,8 @@ import { AdminRole, User, Shop, ShopVerification, RegisterShopPayload } from '@y
 import { setActiveShop } from '../lib/api';
 import { sendEmailVerification } from 'firebase/auth';
 import { resolveAdminRole } from '../lib/adminAccess';
+import { isMobileWebOrPwa, shouldFallbackToGoogleRedirect } from '../lib/platform';
+import { friendlyAuthError } from '../lib/authErrors';
 
 interface AuthContextType {
   user: User | null;
@@ -30,6 +32,8 @@ interface AuthContextType {
   isApproved: boolean;
   isPending: boolean;
   isRejected: boolean;
+  authRedirectError: string | null;
+  clearAuthRedirectError: () => void;
   loginWithEmail: (email: string, pass: string, remember?: boolean) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   loginAsAdmin: (email: string, pass: string) => Promise<void>;
@@ -48,6 +52,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [latestVerification, setLatestVerification] = useState<ShopVerification | null>(null);
   const [adminRole, setAdminRole] = useState<AdminRole | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [authRedirectError, setAuthRedirectError] = useState<string | null>(null);
+  const clearAuthRedirectError = useCallback(() => setAuthRedirectError(null), []);
   const shopWatch = useRef<(() => void) | null>(null);
   const inFlightRefresh = useRef<Promise<void> | null>(null);
 
@@ -115,8 +121,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    // Complete any Google redirect sign-in that fell back from a blocked popup.
-    getRedirectResult(auth).catch(() => undefined);
+    // Complete any Google redirect sign-in (mobile browser / blocked popup fallback).
+    getRedirectResult(auth)
+      .then(async result => {
+        if (!result?.user) return;
+        const wasAdmin = sessionStorage.getItem('yl_google_redirect_admin') === '1';
+        sessionStorage.removeItem('yl_google_redirect_admin');
+        if (wasAdmin) {
+          await requireAdminAfterSignIn();
+        }
+      })
+      .catch(err => {
+        sessionStorage.removeItem('yl_google_redirect_admin');
+        setAuthRedirectError(friendlyAuthError(err, 'Google sign-in was canceled or failed.'));
+      });
     const unsub = onAuthStateChanged(auth, async fbUser => {
       if (fbUser) {
         await refreshSession();
@@ -166,13 +184,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await requireAdminAfterSignIn();
   };
 
-  const signInGoogleWithFallback = async () => {
+  const signInGoogleWithFallback = async (isAdminFlow = false) => {
+    setAuthRedirectError(null);
+    await setPersistence(auth, browserLocalPersistence);
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
+    if (isMobileWebOrPwa()) {
+      sessionStorage.setItem('yl_google_redirect_admin', isAdminFlow ? '1' : '0');
+      await signInWithRedirect(auth, provider);
+      return false;
+    }
     try {
       await signInWithPopup(auth, provider);
     } catch (err: any) {
-      if (err?.code === 'auth/popup-blocked') {
+      if (shouldFallbackToGoogleRedirect(err?.code)) {
+        sessionStorage.setItem('yl_google_redirect_admin', isAdminFlow ? '1' : '0');
         await signInWithRedirect(auth, provider);
         return false;
       }
@@ -182,13 +208,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginAsAdminWithGoogle = async () => {
-    if (await signInGoogleWithFallback()) {
+    if (await signInGoogleWithFallback(true)) {
       await requireAdminAfterSignIn();
     }
   };
 
   const loginWithGoogle = async () => {
-    if (await signInGoogleWithFallback()) {
+    if (await signInGoogleWithFallback(false)) {
       await refreshSession();
     }
   };
@@ -228,6 +254,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isApproved: shop?.status === 'APPROVED',
         isPending: shop?.status === 'PENDING',
         isRejected: shop?.status === 'REJECTED',
+        authRedirectError,
+        clearAuthRedirectError,
         loginWithEmail,
         loginWithGoogle,
         loginAsAdmin,

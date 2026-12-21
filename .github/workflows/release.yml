@@ -176,7 +176,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { pattern: 'out-*', path: out, merge-multiple: true }
-      - run: ls -la out
+      - name: Generate SHA-256 checksums
+        run: cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: out/*

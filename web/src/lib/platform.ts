@@ -14,6 +14,24 @@ export const isWebsite = !isAndroidApp && !isDesktopApp;
 /** Google blocks its sign-in popup inside embedded web views, so offer it on the website only. */
 export const canUseGoogleSignIn = isWebsite;
 
+/** True when running in a mobile web browser or standalone PWA where popups are often blocked. */
+export function isMobileWebOrPwa(): boolean {
+  if (!isWebsite || typeof window === 'undefined') return false;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+  const standalone =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(display-mode: standalone)').matches;
+  return mobileUa || standalone;
+}
+
+export function shouldFallbackToGoogleRedirect(errorCode?: string | null): boolean {
+  return (
+    errorCode === 'auth/popup-blocked' ||
+    errorCode === 'auth/operation-not-supported-in-this-environment'
+  );
+}
+
 /** Open a link (WhatsApp, phone) outside the app. */
 export function openExternal(url: string) {
   window.open(url, '_blank', 'noopener');

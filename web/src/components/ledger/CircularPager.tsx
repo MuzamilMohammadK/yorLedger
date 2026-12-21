@@ -25,11 +25,57 @@ export const CircularPager: React.FC<{ views: View[]; index: number; onIndexChan
   const n = views.length;
   const cur = wrapIndex(index, n);
   const viewport = useRef<HTMLDivElement>(null);
-  const curPane = useRef<HTMLDivElement>(null);
+  const curPane = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const paneRefs = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef<{ x: number; y: number; t: number; horizontal: boolean | null; id: number } | null>(null);
   const [dx, setDx] = useState(0);
   const [animating, setAnimating] = useState<null | -1 | 0 | 1>(null);
   const [height, setHeight] = useState<number | undefined>(undefined);
+
+  // Move focus out of any inactive tabpanel before hiding it with aria-hidden/inert.
+  const evacuateFocusFromInactivePanes = (activePane: HTMLDivElement | null, focusTabIdx?: number) => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && viewport.current?.contains(active) && (!activePane || !activePane.contains(active))) {
+      active.blur();
+      if (focusTabIdx !== undefined) {
+        tabRefs.current[focusTabIdx]?.focus({ preventScroll: true });
+      }
+    }
+  };
+
+  const switchTo = (nextVirtualIndex: number, focusTargetTab = false) => {
+    const nextCur = wrapIndex(nextVirtualIndex, n);
+    if (focusTargetTab) {
+      tabRefs.current[nextCur]?.focus({ preventScroll: true });
+    } else {
+      evacuateFocusFromInactivePanes(null, nextCur);
+    }
+    onIndexChange(nextVirtualIndex);
+  };
+
+  // Keep inert & aria-hidden synchronized without ever leaving focus inside a hidden pane.
+  useLayoutEffect(() => {
+    const activeEl = document.activeElement as HTMLElement | null;
+    if (activeEl && viewport.current?.contains(activeEl) && (!curPane.current || !curPane.current.contains(activeEl))) {
+      activeEl.blur();
+      tabRefs.current[cur]?.focus({ preventScroll: true });
+    }
+    paneRefs.current.forEach((pane, slot) => {
+      if (!pane) return;
+      const hidden = slot !== 1;
+      if (hidden) {
+        if (document.activeElement && pane.contains(document.activeElement)) {
+          (document.activeElement as HTMLElement).blur();
+        }
+        pane.setAttribute('inert', '');
+        pane.setAttribute('aria-hidden', 'true');
+      } else {
+        pane.removeAttribute('inert');
+        pane.setAttribute('aria-hidden', 'false');
+      }
+    });
+  }, [cur]);
 
   // Viewport height follows the visible pane so neighbours never add empty space.
   useLayoutEffect(() => {
@@ -85,7 +131,23 @@ export const CircularPager: React.FC<{ views: View[]; index: number; onIndexChan
     const step = animating;
     setAnimating(null);
     setDx(0);
-    if (step) onIndexChange(index + step);
+    if (step) switchTo(index + step, false);
+  };
+
+  const onTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      switchTo(index + 1, true);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      switchTo(index - 1, true);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      switchTo(index - i, true);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      switchTo(index + (n - 1 - i), true);
+    }
   };
 
   const order = [wrapIndex(cur - 1, n), cur, wrapIndex(cur + 1, n)];
@@ -95,8 +157,18 @@ export const CircularPager: React.FC<{ views: View[]; index: number; onIndexChan
     <div>
       <div role="tablist" className="grid gap-2 mb-2" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
         {views.map((v, i) => (
-          <button key={v.id} role="tab" aria-selected={i === cur} aria-controls={`pane-${v.id}`} onClick={() => onIndexChange(index + (i - cur))}
-            className={`h-12 min-w-0 px-1 rounded-xl text-sm sm:text-base font-bold flex items-center justify-center gap-2 [&>svg]:hidden sm:[&>svg]:block ${i === cur ? 'bg-indigo-700 text-white' : 'bg-white border-2 border-slate-200 text-slate-700'}`}>
+          <button
+            key={v.id}
+            id={`tab-${v.id}`}
+            ref={el => { tabRefs.current[i] = el; }}
+            role="tab"
+            tabIndex={i === cur ? 0 : -1}
+            aria-selected={i === cur}
+            aria-controls={`pane-${v.id}`}
+            onClick={() => switchTo(index + (i - cur), true)}
+            onKeyDown={e => onTabKeyDown(e, i)}
+            className={`h-12 min-w-0 px-1 rounded-xl text-sm sm:text-base font-bold flex items-center justify-center gap-2 [&>svg]:hidden sm:[&>svg]:block ${i === cur ? 'bg-indigo-700 text-white' : 'bg-white border-2 border-slate-200 text-slate-700'}`}
+          >
             {v.icon}{v.label}
           </button>
         ))}
@@ -109,9 +181,17 @@ export const CircularPager: React.FC<{ views: View[]; index: number; onIndexChan
           {order.map((vi, slot) => {
             const v = views[vi];
             return (
-              <div key={v.id} id={`pane-${v.id}`} role="tabpanel" aria-hidden={slot !== 1}
-                ref={slot === 1 ? curPane : undefined} className="w-full shrink-0"
-                {...(slot !== 1 ? { inert: '' as any } : {})}>
+              <div
+                key={v.id}
+                id={`pane-${v.id}`}
+                role="tabpanel"
+                aria-labelledby={`tab-${v.id}`}
+                ref={el => {
+                  paneRefs.current[slot] = el;
+                  if (slot === 1) curPane.current = el;
+                }}
+                className="w-full shrink-0"
+              >
                 {v.render()}
               </div>
             );

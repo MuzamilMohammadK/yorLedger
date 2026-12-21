@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MessageCircle, Undo2, Trash2, AlertTriangle, FileText, Share2, BookOpen, Pencil, Link2, RefreshCw, Ban } from 'lucide-react';
+import { MessageCircle, Undo2, Trash2, AlertTriangle, FileText, Share2, BookOpen, Pencil, Link2, RefreshCw, Ban, Send } from 'lucide-react';
 import { buildInvoiceReturnLines, computeInvoiceBalanceLine, FEATURE_DISABLED_MESSAGE, formatPaiseToINR, getStateByCode, Transaction } from '@yorbalance/shared';
 import { useFeature } from '../ui/FeatureGate';
+import { SendInvoiceModal } from '../intershop/SendInvoiceModal';
+import { useInterShop } from '../../context/InterShopContext';
+import { autoDeliverSaleInvoice } from '../../lib/data/interShop';
 import { useAuth } from '../../context/AuthContext';
 import { useI18n } from '../../i18n';
 import { api } from '../../lib/api';
@@ -36,6 +39,12 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
   useBackHandler(!!paymentToDelete, () => setPaymentToDelete(null), 'modal');
   const [deletingPayment, setDeletingPayment] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [sendShopOpen, setSendShopOpen] = useState(false);
+  const [deliveryBusy, setDeliveryBusy] = useState(false);
+  const { sentInvoices } = useInterShop();
+  const exchangeRecord = bill.type === 'SALE'
+    ? sentInvoices.find(s => s.original_invoice_id === bill.id)
+    : undefined;
   const raw = cache.rawBill(bill.id);
   const [remindOn, setRemindOn] = useState<string>(raw?.remind_on ?? '');
   const [lead, setLead] = useState<number>(raw?.remind_lead_days ?? 3);
@@ -317,6 +326,52 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
               )}
               <button onClick={() => { onClose(); navigate(`/ledger?party=${bill.party_id}`); }} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><BookOpen className="w-5 h-5" /> {t('open_ledger')}</button>
               <button onClick={() => setEditing(true)} className="h-12 rounded-xl border-2 border-slate-300 text-base font-bold flex items-center justify-center gap-2"><Pencil className="w-5 h-5" /> {t('edit')}</button>
+              {bill.type === 'SALE' && exchangeRecord && (
+                <button
+                  type="button"
+                  data-testid="send-to-yorledger-shop-btn"
+                  onClick={() => setSendShopOpen(true)}
+                  className="h-12 rounded-xl bg-indigo-50 border-2 border-indigo-200 text-indigo-800 text-sm font-bold flex items-center justify-center gap-2 col-span-2 sm:col-span-3"
+                >
+                  <Send className="w-4 h-4" />
+                  Inter-Shop: {exchangeRecord.status.replace('_', ' ')} ({exchangeRecord.buyer_shop_name_snapshot})
+                </button>
+              )}
+              {bill.type === 'SALE' && !exchangeRecord && party?.gstin && (
+                <button
+                  type="button"
+                  data-testid="retry-auto-delivery-btn"
+                  disabled={deliveryBusy}
+                  onClick={async () => {
+                    if (!shop) return;
+                    setDeliveryBusy(true);
+                    setError(null);
+                    const res = await autoDeliverSaleInvoice({
+                      sellerShopId: shop.id,
+                      billId: bill.id,
+                      buyerGstin: party.gstin,
+                      sellerShop: shop,
+                      bill,
+                    });
+                    setDeliveryBusy(false);
+                    if (res.status === 'FAILED') setError(res.error);
+                    if (res.status === 'NOT_REGISTERED') setPdfStatus(res.message);
+                  }}
+                  className="h-12 rounded-xl border-2 border-indigo-200 bg-indigo-50 text-indigo-800 text-sm font-bold flex items-center justify-center gap-2 col-span-2 sm:col-span-3 disabled:opacity-50"
+                >
+                  <Send className="w-4 h-4" />
+                  {deliveryBusy ? 'Checking Buyer Registration…' : 'Check / Deliver to Registered YorLedger Shop'}
+                </button>
+              )}
+              {raw?.exchange_id && (
+                <button
+                  type="button"
+                  onClick={() => { onClose(); navigate(`/received-bills?exchange=${raw.exchange_id}`); }}
+                  className="h-12 rounded-xl border-2 border-indigo-200 bg-indigo-50 text-indigo-800 text-sm font-bold flex items-center justify-center gap-2 col-span-2 sm:col-span-3"
+                >
+                  <FileText className="w-4 h-4" /> View Original Received Invoice
+                </button>
+              )}
             </div>
             {/* Owner public QR / link controls */}
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
@@ -369,6 +424,7 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
         </div>
       </Sheet>
       <AddReturnModal isOpen={returnOpen} onClose={() => setReturnOpen(false)} onSuccess={() => undefined} transaction={bill} />
+      <SendInvoiceModal isOpen={sendShopOpen} onClose={() => setSendShopOpen(false)} bill={bill} />
       {paymentToDelete && (
         <div
           role="dialog"
