@@ -567,9 +567,10 @@ test('super admin can update subscription, test-shop mode, entitlements and admi
   const viewer = as('view-1', { admin: true, adminRole: 'viewer' });
   const ownerA = as(A);
 
-  // Owner cannot enable test-shop mode or feature overrides before super admin sets them
+  // Owner cannot enable test-shop mode, feature overrides, or entitlements before super admin sets them
   await assertFails(ownerA.doc('shops/sA').update({ is_test_shop: true }));
   await assertFails(ownerA.doc('shops/sA').update({ feature_overrides: { ocr_scan: true } }));
+  await assertFails(ownerA.doc('shops/sA').update({ feature_entitlements: { ocr_scan: { effective_enabled: true } } }));
 
   // Super admin updates subscription, feature_entitlements, feature_overrides, is_test_shop
   await assertSucceeds(sup.doc('shops/sA').update({
@@ -600,7 +601,7 @@ test('super admin can update subscription, test-shop mode, entitlements and admi
   await assertFails(ownerA.doc('shops/sA').update({ plan: 'ENTERPRISE' }));
   await assertFails(ownerA.doc('shops/sA').update({ subscription: { plan_id: 'ENTERPRISE' } }));
   await assertFails(ownerA.doc('shops/sA').update({ is_test_shop: false }));
-  await assertFails(ownerA.doc('shops/sA').update({ feature_entitlements: { ocr_scan: { effective_enabled: true } } }));
+  await assertFails(ownerA.doc('shops/sA').update({ feature_entitlements: { ocr_scan: { effective_enabled: false }, stock_management: { effective_enabled: false } } }));
   await assertFails(ownerA.doc('shops/sA').update({ feature_overrides: { ocr_scan: false, stock_management: true } }));
   await assertFails(ownerA.doc('shops/sA').update({ status: 'SUSPENDED' }));
 });
