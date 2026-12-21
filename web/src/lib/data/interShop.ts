@@ -494,19 +494,22 @@ export async function acceptReceivedInvoice(params: {
       }
     }
 
+    const nowIso = new Date().toISOString();
     tx.update(exRef, {
       status: 'ACCEPTED',
       purchase_entry_id: newBillRef.id,
-      accepted_at: serverTimestamp(),
+      accepted_at: nowIso,
       accepted_by: actorEmail,
     });
 
-    tx.set(doc(collection(db, 'interShopInvoices', ex.exchange_id, 'events')), {
+    const evRef = doc(collection(db, 'interShopInvoices', ex.exchange_id, 'events'));
+    tx.set(evRef, {
+      id: evRef.id,
       type: 'ACCEPTED',
       actor_uid: uid,
       actor_shop_id: params.buyerShop.id,
       note: `Accepted invoice #${ex.original_invoice_number}; created purchase ${newBillRef.id}`,
-      at: serverTimestamp(),
+      at: nowIso,
     });
 
     tx.set(doc(collection(db, 'shops', params.buyerShop.id, 'audit')), {
@@ -551,18 +554,21 @@ export async function rejectReceivedInvoice(params: {
       throw new AppError(`Cannot reject invoice in ${ex.status} status.`, 'VALIDATION_ERROR');
     }
 
+    const nowIso = new Date().toISOString();
     tx.update(exRef, {
       status: 'REJECTED',
       rejection_reason: cleanReason,
       rejected_by: actorEmail,
-      rejected_at: serverTimestamp(),
+      rejected_at: nowIso,
     });
-    tx.set(doc(collection(db, 'interShopInvoices', ex.exchange_id, 'events')), {
+    const evRef = doc(collection(db, 'interShopInvoices', ex.exchange_id, 'events'));
+    tx.set(evRef, {
+      id: evRef.id,
       type: 'REJECTED',
       actor_uid: uid,
       actor_shop_id: params.buyerShopId,
       note: cleanReason,
-      at: serverTimestamp(),
+      at: nowIso,
     });
   });
 }
@@ -591,21 +597,24 @@ export async function disputeReceivedInvoice(params: {
       throw new AppError(`Cannot dispute invoice in ${ex.status} status.`, 'VALIDATION_ERROR');
     }
 
+    const nowIso = new Date().toISOString();
     tx.update(exRef, {
       status: 'DISPUTED',
       dispute_details: {
         category: params.category,
         explanation: cleanExp,
         raised_by: actorEmail,
-        raised_at: new Date().toISOString(),
+        raised_at: nowIso,
       },
     });
-    tx.set(doc(collection(db, 'interShopInvoices', ex.exchange_id, 'events')), {
+    const evRef = doc(collection(db, 'interShopInvoices', ex.exchange_id, 'events'));
+    tx.set(evRef, {
+      id: evRef.id,
       type: 'DISPUTED',
       actor_uid: uid,
       actor_shop_id: params.buyerShopId,
       note: `[${params.category}] ${cleanExp}`,
-      at: serverTimestamp(),
+      at: nowIso,
     });
   });
 }
@@ -632,18 +641,21 @@ export async function cancelSentInvoice(params: {
       throw new AppError('Accepted or finalized invoices cannot be cancelled.', 'VALIDATION_ERROR');
     }
 
+    const nowIso = new Date().toISOString();
     tx.update(exRef, {
       status: 'CANCELLED',
       cancellation_reason: cleanReason,
       cancelled_by: actorEmail,
-      cancelled_at: serverTimestamp(),
+      cancelled_at: nowIso,
     });
-    tx.set(doc(collection(db, 'interShopInvoices', ex.exchange_id, 'events')), {
+    const evRef = doc(collection(db, 'interShopInvoices', ex.exchange_id, 'events'));
+    tx.set(evRef, {
+      id: evRef.id,
       type: 'CANCELLED',
       actor_uid: uid,
       actor_shop_id: params.sellerShopId,
       note: cleanReason,
-      at: serverTimestamp(),
+      at: nowIso,
     });
   });
 }
