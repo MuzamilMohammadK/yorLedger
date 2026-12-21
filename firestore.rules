@@ -241,8 +241,11 @@ service cloud.firestore {
         && !('verified_by' in request.resource.data);
 
       allow update: if
-        // Admin decision & metadata (super_admin / support only, never viewer).
-        (isSupportOrAbove() && onlyChanges(['status', 'verified_at', 'verified_by', 'approved_by', 'approved_at', 'rejection_reason', 'rejected_by', 'rejected_at', 'suspension_reason', 'suspended_by', 'suspended_at', 'suspension_effective_date', 'suspension_expiry_date', 'updated_at', 'updated_by', 'is_test_shop', 'admin_notes', 'feature_flags', 'feature_entitlements', 'feature_overrides', 'plan', 'subscription'])
+        // Support & above: approval / suspension decisions only (never viewer, never subscription/entitlements/admin_notes).
+        (isSupportOrAbove() && onlyChanges(['status', 'verified_at', 'verified_by', 'approved_by', 'approved_at', 'rejection_reason', 'rejected_by', 'rejected_at', 'suspension_reason', 'suspended_by', 'suspended_at', 'suspension_effective_date', 'suspension_expiry_date', 'updated_at', 'updated_by'])
+          && request.resource.data.status in ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'])
+        // Super admin: approval / suspension decisions plus subscription, test-shop, and entitlement configuration.
+        || (isSuperAdmin() && onlyChanges(['status', 'verified_at', 'verified_by', 'approved_by', 'approved_at', 'rejection_reason', 'rejected_by', 'rejected_at', 'suspension_reason', 'suspended_by', 'suspended_at', 'suspension_effective_date', 'suspension_expiry_date', 'updated_at', 'updated_by', 'is_test_shop', 'feature_flags', 'feature_entitlements', 'feature_overrides', 'plan', 'subscription'])
           && request.resource.data.status in ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'])
         // Rejected owner corrects details and resubmits -> back to PENDING.
         || (ownsShop(shopId) && resource.data.status == 'REJECTED'
@@ -412,7 +415,9 @@ service cloud.firestore {
           || (resource.data.get('deleted_at', null) == null
             && onlyChanges(['deleted_at', 'deleted_by', 'delete_reason', 'updated_at'])
             && request.resource.data.deleted_at != null
-            && getAfter(billPath(shopId, resource.data.bill_id)).data.last_op == paymentId)
+            && getAfter(billPath(shopId, resource.data.bill_id)).data.last_op == paymentId
+            && getAfter(billPath(shopId, resource.data.bill_id)).data.paid_total
+                 == get(billPath(shopId, resource.data.bill_id)).data.paid_total - resource.data.amount)
         );
         allow delete: if false;
       }

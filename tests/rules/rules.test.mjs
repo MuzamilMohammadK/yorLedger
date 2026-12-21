@@ -586,6 +586,10 @@ test('super admin can update subscription, test-shop mode, entitlements and admi
   await assertFails(viewer.doc('adminShopMeta/sA').set({ admin_notes: 'hacked' }));
   await assertFails(viewer.doc('shops/sA').update({ plan: 'FREE', is_test_shop: false, updated_at: now }));
 
+  // Support admin cannot update subscription, test-shop flag, or entitlements directly
+  const support = as('sup-2', { admin: true, adminRole: 'support' });
+  await assertFails(support.doc('shops/sA').update({ plan: 'ENTERPRISE', is_test_shop: true, updated_at: now }));
+
   // Owner cannot read adminShopMeta or modify subscription, test flag, entitlements, or status
   await assertFails(ownerA.doc('adminShopMeta/sA').get());
   await assertFails(ownerA.doc('adminShopMeta/sA').set({ admin_notes: 'self' }));
