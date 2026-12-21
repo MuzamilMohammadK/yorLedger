@@ -816,29 +816,6 @@ test('interShopInvoices allows existence check on non-existent doc for signed-in
   await assertFails(anon.doc('interShopInvoices/sA__doesnotexist').get());
 });
 
-test('interShopInvoices seeded with Timestamp sent_at/delivered_at can be accepted with PURCHASE bill and event', async () => {
-  const dbB = as(B);
-  const ts = new Date('2026-12-21T08:00:00Z');
-  await env.withSecurityRulesDisabled(async ctx => {
-    await ctx.firestore().doc('interShopInvoices/sA__b2').set(validExchange({
-      exchange_id: 'sA__b2',
-      original_invoice_id: 'b2',
-      sent_at: ts,
-      delivered_at: ts,
-    }));
-  });
-
-  const batch = dbB.batch();
-  batch.set(dbB.doc('shops/sB/bills/pur2'), bill('PURCHASE', 2, { party_type: 'SUPPLIER', exchange_id: 'sA__b2' }));
-  batch.update(dbB.doc('interShopInvoices/sA__b2'), {
-    status: 'ACCEPTED', accepted_at: now, accepted_by: B, purchase_entry_id: 'pur2'
-  });
-  batch.set(dbB.doc('interShopInvoices/sA__b2/events/e_acc'), {
-    id: 'e_acc', type: 'ACCEPTED', actor_uid: B, actor_shop_id: 'sB', note: 'Accepted', at: now
-  });
-  await assertSucceeds(batch.commit());
-});
-
 test('gstinRegistry is backend-controlled and read-only to admins', async () => {
   const dbA = as(A);
   const sup = as('sup-1', { admin: true, adminRole: 'super_admin' });

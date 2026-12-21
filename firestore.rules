@@ -92,9 +92,6 @@ service cloud.firestore {
     function isOptionalStr(data, key, maxLen) {
       return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
     }
-    function isOptionalStrOrTs(data, key, maxLen) {
-      return !(key in data) || data[key] == null || data[key] is timestamp || (data[key] is string && data[key].size() <= maxLen);
-    }
     function isValidShopDirectoryEntry(data, shopId) {
       return data.keys().hasOnly(['shop_id', 'name', 'gstin', 'address', 'state', 'state_code', 'pin_code', 'status', 'updated_at'])
         && data.keys().hasAll(['shop_id', 'name', 'gstin', 'address', 'state', 'state_code', 'status'])
@@ -157,7 +154,7 @@ service cloud.firestore {
         && data.original_invoice_number is string && data.original_invoice_number.size() > 0 && data.original_invoice_number.size() <= 64
         && data.invoice_no_num is int && data.invoice_no_num > 0
         && data.invoice_date is string && data.invoice_date.size() > 0 && data.invoice_date.size() <= 64
-        && (data.sent_at is timestamp || (data.sent_at is string && data.sent_at.size() > 0 && data.sent_at.size() <= 64))
+        && data.sent_at is string && data.sent_at.size() > 0 && data.sent_at.size() <= 64
         && data.schema_version is int && data.schema_version >= 1
         && data.invoice_total is int && data.invoice_total > 0
         && data.status in ['PENDING_ACCEPTANCE', 'ACCEPTED', 'REJECTED', 'DISPUTED', 'CANCELLED']
@@ -169,14 +166,14 @@ service cloud.firestore {
         && isOptionalStr(data, 'invoice_prefix', 32)
         && isOptionalStr(data, 'due_date', 64)
         && isOptionalStr(data, 'payment_terms', 200)
-        && isOptionalStrOrTs(data, 'delivered_at', 64)
-        && isOptionalStrOrTs(data, 'accepted_at', 64)
+        && isOptionalStr(data, 'delivered_at', 64)
+        && isOptionalStr(data, 'accepted_at', 64)
         && isOptionalStr(data, 'accepted_by', 128)
-        && isOptionalStrOrTs(data, 'rejected_at', 64)
+        && isOptionalStr(data, 'rejected_at', 64)
         && isOptionalStr(data, 'rejected_by', 128)
         && isOptionalStr(data, 'rejection_reason', 1000)
         && (!('dispute_details' in data) || data.dispute_details == null || isValidInterShopDisputeDetails(data.dispute_details))
-        && isOptionalStrOrTs(data, 'cancelled_at', 64)
+        && isOptionalStr(data, 'cancelled_at', 64)
         && isOptionalStr(data, 'cancelled_by', 128)
         && isOptionalStr(data, 'cancellation_reason', 1000)
         && isOptionalStr(data, 'purchase_entry_id', 128);

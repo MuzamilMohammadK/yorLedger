@@ -403,8 +403,8 @@ export const deliverInterShopInvoice = onCall(FUNCTION_OPTS, async request => {
       },
       invoice_total: grandTotal,
       status: 'PENDING_ACCEPTANCE',
-      sent_at: FieldValue.serverTimestamp(),
-      delivered_at: FieldValue.serverTimestamp(),
+      sent_at: nowIso,
+      delivered_at: nowIso,
       accepted_at: null,
       accepted_by: null,
       rejected_at: null,
@@ -426,7 +426,7 @@ export const deliverInterShopInvoice = onCall(FUNCTION_OPTS, async request => {
       actor_uid: uid,
       actor_shop_id: sellerShopId,
       note: `Automatically delivered to ${String(buyerData.name ?? '')} (${buyerGstin})`,
-      at: FieldValue.serverTimestamp(),
+      at: nowIso,
     });
 
     const buyerOwnerUid = String(buyerData.owner_uid ?? '');
