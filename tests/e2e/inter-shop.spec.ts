@@ -135,7 +135,7 @@ test.describe('Inter-Shop Bill Receiving & Purchase Inbox', () => {
     // Verify accepted status & purchase history
     await expect(buyer.page.getByText(/Accepted/i).first()).toBeVisible({ timeout: 10000 });
     await buyer.page.goto('/#/history');
-    await expect(buyer.page.getByText(sellerName)).toBeVisible();
+    await expect(buyer.page.getByText(sellerName).filter({ visible: true }).first()).toBeVisible();
 
     await seller.ctx.close();
     await buyer.ctx.close();
