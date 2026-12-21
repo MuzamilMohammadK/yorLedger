@@ -3,8 +3,57 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { getStorage } from 'firebase-admin/storage';
 import { onRequest } from 'firebase-functions/v2/https';
-import { backfillReturnNumbers } from '@yorbalance/shared';
 import { db } from './auth';
+
+function getIndianFinancialYear(dateIso: string): string {
+  const m = /^(\d{4})-(\d{2})/.exec(dateIso || '');
+  const now = new Date();
+  const y = m ? Number(m[1]) : now.getFullYear();
+  const mo = m ? Number(m[2]) : now.getMonth() + 1;
+  const startYear = mo >= 4 ? y : y - 1;
+  const endShort = String((startYear + 1) % 100).padStart(2, '0');
+  return `${startYear}-${endShort}`;
+}
+
+function getReturnSeriesPrefix(kind: string): 'SR' | 'PR' | 'JW' {
+  if (kind === 'PURCHASE') return 'PR';
+  if (kind === 'JOB_WORK') return 'JW';
+  return 'SR';
+}
+
+function formatReturnNo(prefix: 'SR' | 'PR' | 'JW', fy: string, seq: number): string {
+  return `${prefix}/${fy}/${String(Math.max(1, seq)).padStart(4, '0')}`;
+}
+
+function backfillReturnNumbers(
+  returns: Array<{ id: string; return_date: string; created_at?: string; kind: string; return_no?: string | null }>
+): Array<{ id: string; return_no: string }> {
+  const maxSeqByBucket = new Map<string, number>();
+  for (const r of returns) {
+    if (!r.return_no) continue;
+    const m = /^(SR|PR|JW)\/(\d{4}-\d{2})\/(\d+)$/.exec(r.return_no);
+    if (m) {
+      const bucket = `${m[1]}_${m[2]}`;
+      maxSeqByBucket.set(bucket, Math.max(maxSeqByBucket.get(bucket) ?? 0, Number(m[3])));
+    }
+  }
+  const sorted = [...returns].sort((a, b) =>
+    (a.return_date || '').localeCompare(b.return_date || '') ||
+    (a.created_at || '').localeCompare(b.created_at || '') ||
+    a.id.localeCompare(b.id)
+  );
+  const updates: Array<{ id: string; return_no: string }> = [];
+  for (const r of sorted) {
+    if (r.return_no) continue;
+    const prefix = getReturnSeriesPrefix(r.kind);
+    const fy = getIndianFinancialYear(r.return_date);
+    const bucket = `${prefix}_${fy}`;
+    const nextSeq = (maxSeqByBucket.get(bucket) ?? 0) + 1;
+    maxSeqByBucket.set(bucket, nextSeq);
+    updates.push({ id: r.id, return_no: formatReturnNo(prefix, fy, nextSeq) });
+  }
+  return updates;
+}
 import {
   ALLOWED_CORS_ORIGINS,
   BoundedRateLimiter,

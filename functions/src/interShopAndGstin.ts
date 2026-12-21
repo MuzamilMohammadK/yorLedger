@@ -12,6 +12,7 @@ const ALLOWED_CORS_ORIGINS = [
 const FUNCTION_OPTS = {
   region: 'us-central1' as const,
   cors: ALLOWED_CORS_ORIGINS,
+  invoker: 'public' as const,
 };
 
 const DUPLICATE_GSTIN_MSG =
