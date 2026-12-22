@@ -249,7 +249,14 @@ export const PartiesPage: React.FC = () => {
         isOpen={formOpen}
         onClose={closeForm}
         initialParty={editing}
-        onSuccess={p => { if (!editing) { justOpened.current = true; openParty(p); } }}
+        onSuccess={p => {
+          if (!editing) {
+            justOpened.current = true;
+            setConfirmDel(false);
+            setDelError(null);
+            setParams({ party: p.id }, { replace: true });
+          }
+        }}
       />
     </div>
   );
