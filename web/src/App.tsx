@@ -17,6 +17,7 @@ import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { PartiesPage } from './pages/PartiesPage';
+import { CustomerProfilePage } from './pages/CustomerProfilePage';
 import { HistoryPage } from './pages/HistoryPage';
 import { LedgerPage } from './pages/LedgerPage';
 import { DuesPage } from './pages/DuesPage';
@@ -58,6 +59,7 @@ export const App: React.FC = () => {
               <Route element={<ProtectedRoute />}>
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/parties" element={<PartiesPage />} />
+                <Route path="/parties/:partyId" element={<CustomerProfilePage />} />
                 <Route path="/ledger" element={<LedgerPage />} />
                 <Route path="/history" element={<HistoryPage />} />
                 <Route path="/dues" element={<DuesPage />} />

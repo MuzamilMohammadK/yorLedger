@@ -6,7 +6,25 @@ import {
   evaluateUpdateStatus,
   validateVersionManifest
 } from '@yorbalance/shared';
+import { registerPlugin } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { isAndroidApp, isDesktopApp, isWebsite, openExternal } from './platform';
+
+interface AppUpdaterNativePlugin {
+  getInstalledInfo(): Promise<{
+    packageName: string;
+    versionName: string;
+    versionCode: number;
+    signingCertSha256: string;
+  }>;
+  downloadAndInstallApk(options: {
+    url: string;
+    expectedSha256?: string;
+    minVersionCode?: number;
+  }): Promise<{ launchedInstaller: boolean; sha256: string; versionCode: number }>;
+}
+
+const AppUpdaterNative = registerPlugin<AppUpdaterNativePlugin>('AppUpdater');
 
 export type { ReleaseEntry, VersionManifest } from '@yorbalance/shared';
 
@@ -282,6 +300,38 @@ export async function initAppUpdater() {
   if (navigator.onLine) {
     checkForAppUpdates().catch(() => {});
   }
+
+  // Android resume check (throttled to at most once every 15 minutes to avoid excessive requests)
+  if (isAndroidApp) {
+    CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (!isActive || !navigator.onLine) return;
+      const lastMs = state.lastCheckedAt ? Date.parse(state.lastCheckedAt) : 0;
+      if (!lastMs || Date.now() - lastMs > 15 * 60 * 1000) {
+        checkForAppUpdates().catch(() => {});
+      }
+    }).catch(() => {});
+  }
+}
+
+async function fetchApkExpectedSha256(downloadUrl: string): Promise<string> {
+  try {
+    const idx = downloadUrl.lastIndexOf('/');
+    if (idx <= 0) return '';
+    const sumsUrl = `${downloadUrl.slice(0, idx)}/SHA256SUMS.txt`;
+    const filename = downloadUrl.slice(idx + 1);
+    const res = await fetch(sumsUrl, { cache: 'no-store' });
+    if (!res.ok) return '';
+    const text = await res.text();
+    for (const line of text.split(/\r?\n/)) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length >= 2 && parts[1].replace(/^\.\//, '') === filename) {
+        return parts[0].toLowerCase();
+      }
+    }
+  } catch {
+    // Non-fatal; native updater still verifies packageName, higher versionCode, and signing certificate
+  }
+  return '';
 }
 
 export async function applyAppUpdate(confirmUnsaved?: () => boolean): Promise<boolean> {
@@ -292,16 +342,39 @@ export async function applyAppUpdate(confirmUnsaved?: () => boolean): Promise<bo
     if (!ok) return false;
   }
 
-  // Android: direct to Play Store listing if Play Store distributed, or signed HTTPS APK download
-  // (Android system package installer handles user confirmation and signing certificate verification).
+  // Android: Play Store listing if Play Store distributed, or native verified APK download + installer
+  // (verifies SHA-256, package ID, higher versionCode, and matching signing certificate before launching installer).
   if (isAndroidApp) {
     const androidInfo = state.remoteManifest?.platforms?.android;
-    const targetUrl =
-      androidInfo?.distribution === 'play_store' && androidInfo.storeUrl
-        ? androidInfo.storeUrl
-        : androidInfo?.downloadUrl || GITHUB_RELEASES_PAGE;
-    openExternal(targetUrl);
-    return true;
+    if (androidInfo?.distribution === 'play_store' && androidInfo.storeUrl) {
+      openExternal(androidInfo.storeUrl);
+      return true;
+    }
+    const apkUrl = androidInfo?.downloadUrl || '';
+    if (!apkUrl.startsWith('https://')) {
+      openExternal(GITHUB_RELEASES_PAGE);
+      return true;
+    }
+    try {
+      emit({ status: 'checking', error: null });
+      const expectedSha256 = await fetchApkExpectedSha256(apkUrl);
+      await AppUpdaterNative.downloadAndInstallApk({
+        url: apkUrl,
+        expectedSha256: expectedSha256 || undefined
+      });
+      emit({
+        status: state.remoteManifest ? evaluateUpdateStatus(INSTALLED_VERSION, state.remoteManifest, { offline: false }) : 'update_available',
+        error: null
+      });
+      return true;
+    } catch (e: any) {
+      const msg = e?.message || 'Could not install APK update.';
+      emit({
+        status: state.remoteManifest ? evaluateUpdateStatus(INSTALLED_VERSION, state.remoteManifest, { offline: false }) : 'error',
+        error: msg
+      });
+      throw new Error(msg);
+    }
   }
 
   // Windows Desktop: launch verified HTTPS installer download while preserving %APPDATA% & Firebase session.

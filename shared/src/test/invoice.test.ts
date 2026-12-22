@@ -8,6 +8,7 @@ import {
   computeWatermarkLayout,
   clampWatermarkOpacity,
   validateBankDetails,
+  validateHsnSacCode,
   maskBankAccountNumber,
   shouldShowBankDetailsOnBill,
   getBankDetailsBoxGeometry
@@ -166,4 +167,13 @@ test('bank details masking, bill type visibility, and PDF box geometry', () => {
   assert.strictEqual(geom.boxW, 92);
   assert.ok(geom.labelX > geom.boxX && geom.valueX < geom.boxX + geom.boxW);
   assert.ok(geom.boxX + geom.boxW < 152, 'left-side bank box must not overlap right-side signature');
+});
+
+test('validateHsnSacCode accepts 4-8 digit codes or empty and rejects invalid codes', () => {
+  assert.deepStrictEqual(validateHsnSacCode(' 5007 '), { valid: true, normalized: '5007' });
+  assert.deepStrictEqual(validateHsnSacCode('998821'), { valid: true, normalized: '998821' });
+  assert.deepStrictEqual(validateHsnSacCode(''), { valid: true, normalized: null });
+  assert.strictEqual(validateHsnSacCode('123').valid, false);
+  assert.strictEqual(validateHsnSacCode('123456789').valid, false);
+  assert.strictEqual(validateHsnSacCode('50A7').valid, false);
 });

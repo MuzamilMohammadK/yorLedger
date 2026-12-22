@@ -9,17 +9,24 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithRedirect,
+  signInWithCredential,
   getRedirectResult,
   setPersistence,
   browserLocalPersistence,
   browserSessionPersistence
 } from '../lib/firebase';
+import { registerPlugin } from '@capacitor/core';
 import { getMe, registerShop as registerShopDoc, watchShop, latestVerification as fetchLatestVerification } from '../lib/data/session';
 import { AdminRole, User, Shop, ShopVerification, RegisterShopPayload } from '@yorbalance/shared';
 import { setActiveShop } from '../lib/api';
 import { sendEmailVerification } from 'firebase/auth';
 import { resolveAdminRole } from '../lib/adminAccess';
-import { isMobileWebOrPwa, shouldFallbackToGoogleRedirect } from '../lib/platform';
+import { isAndroidApp, isMobileWebOrPwa, shouldFallbackToGoogleRedirect } from '../lib/platform';
+
+interface GoogleAuthNativePlugin {
+  signIn(options?: { webClientId?: string }): Promise<{ idToken: string; email?: string }>;
+}
+const GoogleAuthNative = registerPlugin<GoogleAuthNativePlugin>('GoogleAuth');
 import { friendlyAuthError } from '../lib/authErrors';
 
 interface AuthContextType {
@@ -187,6 +194,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signInGoogleWithFallback = async (isAdminFlow = false) => {
     setAuthRedirectError(null);
     await setPersistence(auth, browserLocalPersistence);
+    if (isAndroidApp) {
+      const webClientId = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID as string | undefined;
+      const nativeRes = await GoogleAuthNative.signIn(webClientId ? { webClientId } : undefined);
+      const cred = GoogleAuthProvider.credential(nativeRes.idToken);
+      await signInWithCredential(auth, cred);
+      return true;
+    }
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     if (isMobileWebOrPwa()) {

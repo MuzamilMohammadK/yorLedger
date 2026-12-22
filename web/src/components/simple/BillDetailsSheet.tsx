@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MessageCircle, Undo2, Trash2, AlertTriangle, FileText, Share2, BookOpen, Pencil, Link2, RefreshCw, Ban, Send } from 'lucide-react';
-import { buildInvoiceReturnLines, computeInvoiceBalanceLine, FEATURE_DISABLED_MESSAGE, formatPaiseToINR, getStateByCode, Transaction } from '@yorbalance/shared';
+import { buildInvoiceReturnLines, computeInvoiceBalanceLine, FEATURE_DISABLED_MESSAGE, formatPaiseToINR, getStateByCode, Transaction, validateHsnSacCode } from '@yorbalance/shared';
 import { useFeature } from '../ui/FeatureGate';
 import { SendInvoiceModal } from '../intershop/SendInvoiceModal';
 import { useInterShop } from '../../context/InterShopContext';
@@ -39,6 +39,9 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
   useBackHandler(!!paymentToDelete, () => setPaymentToDelete(null), 'modal');
   const [deletingPayment, setDeletingPayment] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [hsnEditing, setHsnEditing] = useState(false);
+  const [hsnDrafts, setHsnDrafts] = useState<string[]>(() => (bill.items ?? []).map(it => it.hsn_code ?? ''));
+  const [hsnBusy, setHsnBusy] = useState(false);
   const [sendShopOpen, setSendShopOpen] = useState(false);
   const [deliveryBusy, setDeliveryBusy] = useState(false);
   const { sentInvoices } = useInterShop();
@@ -117,41 +120,130 @@ export const BillDetailsSheet: React.FC<{ bill: Transaction; onClose: () => void
           )}
 
           {/* Items */}
-          <div className="overflow-x-auto rounded-2xl border border-slate-200" data-no-swipe>
-            <table className="min-w-full">
-              <thead className="bg-slate-50 text-left text-sm text-slate-600">
-                <tr>
-                  <th className="px-3 py-2">{t('item_name')}</th>
-                  {bill.type !== 'JOB_WORK' && <th className="px-3 py-2">HSN/SAC</th>}
-                  <th className="px-3 py-2 text-right">{t('qty')}</th>
-                  <th className="px-3 py-2 text-right">{t('rate')}</th>
-                  <th className="px-3 py-2 text-right">{t('line_total')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {(bill.items ?? []).map((it, i) => {
-                  const retCount = returnedQty[String(i)] ?? 0;
-                  const retGoods = retCount * it.rate_paise;
-                  const retGst = Math.round((retGoods * (raw?.gst_bp ?? 0)) / 10000);
-                  return (
-                    <tr key={it.id}>
-                      <td className="px-3 py-2 text-base">
-                        {it.item_name}
-                        {retCount > 0 && (
-                          <span className="block text-xs font-medium text-amber-800 mt-0.5">
-                            Returned: {retCount} {retCount === 1 ? 'saree' : 'sarees'} · {rs(retGoods)}{pct > 0 ? ` + GST ${rs(retGst)}` : ''}
-                          </span>
+          <div className="space-y-2">
+            {bill.type === 'SALE' && !hsnEditing && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Invoice Items</span>
+                <button
+                  type="button"
+                  data-testid="edit-hsn-btn"
+                  onClick={() => {
+                    setHsnDrafts((bill.items ?? []).map(it => it.hsn_code ?? ''));
+                    setError(null);
+                    setHsnEditing(true);
+                  }}
+                  className="h-8 px-3 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-800 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-indigo-100"
+                >
+                  <Pencil className="w-3.5 h-3.5" /> Edit HSN/SAC
+                </button>
+              </div>
+            )}
+            {hsnEditing && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+                <p className="font-bold">Editing HSN/SAC codes (Item descriptions, qty, rates, and tax amounts are preserved)</p>
+                {(exchangeRecord || moneyMoved) && (
+                  <p>This invoice has already been {exchangeRecord ? 'shared inter-shop' : 'settled/returned'}. Totals and recorded GST remain unchanged; the correction is logged in the audit trail.</p>
+                )}
+              </div>
+            )}
+            <div className="overflow-x-auto rounded-2xl border border-slate-200" data-no-swipe>
+              <table className="min-w-full">
+                <thead className="bg-slate-50 text-left text-sm text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2">{t('item_name')}</th>
+                    {bill.type !== 'JOB_WORK' && <th className="px-3 py-2">HSN/SAC</th>}
+                    <th className="px-3 py-2 text-right">{t('qty')}</th>
+                    <th className="px-3 py-2 text-right">{t('rate')}</th>
+                    <th className="px-3 py-2 text-right">{t('line_total')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(bill.items ?? []).map((it, i) => {
+                    const retCount = returnedQty[String(i)] ?? 0;
+                    const retGoods = retCount * it.rate_paise;
+                    const retGst = Math.round((retGoods * (raw?.gst_bp ?? 0)) / 10000);
+                    const displayedHsn = hsnEditing ? (hsnDrafts[i] ?? '') : (it.hsn_code || '—');
+                    return (
+                      <tr key={it.id}>
+                        <td className="px-3 py-2 text-base">
+                          {it.item_name}
+                          {retCount > 0 && (
+                            <span className="block text-xs font-medium text-amber-800 mt-0.5">
+                              Returned: {retCount} {retCount === 1 ? 'saree' : 'sarees'} · {rs(retGoods)}{pct > 0 ? ` + GST ${rs(retGst)}` : ''}
+                            </span>
+                          )}
+                        </td>
+                        {bill.type !== 'JOB_WORK' && (
+                          <td className="px-3 py-2 text-sm font-mono text-slate-600 whitespace-nowrap">
+                            {hsnEditing ? (
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={8}
+                                data-testid={`hsn-input-${i}`}
+                                value={hsnDrafts[i] ?? ''}
+                                placeholder="4-8 digits"
+                                onChange={e => {
+                                  const next = [...hsnDrafts];
+                                  next[i] = e.target.value.replace(/\D/g, '').slice(0, 8);
+                                  setHsnDrafts(next);
+                                  setError(null);
+                                }}
+                                className="w-24 h-8 px-2 rounded-lg border border-indigo-300 bg-white text-xs font-mono text-slate-900 focus:border-indigo-600 focus:outline-none"
+                              />
+                            ) : (
+                              <span data-testid={`hsn-value-${i}`}>{displayedHsn}</span>
+                            )}
+                          </td>
                         )}
-                      </td>
-                      {bill.type !== 'JOB_WORK' && <td className="px-3 py-2 text-sm font-mono text-slate-600 whitespace-nowrap">{it.hsn_code || '—'}</td>}
-                      <td className="px-3 py-2 text-base text-right">{it.quantity}</td>
-                      <td className="px-3 py-2 text-base text-right whitespace-nowrap">{rs(it.rate_paise)}</td>
-                      <td className="px-3 py-2 text-base text-right whitespace-nowrap font-semibold">{rs(it.amount_paise)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        <td className="px-3 py-2 text-base text-right">{it.quantity}</td>
+                        <td className="px-3 py-2 text-base text-right whitespace-nowrap">{rs(it.rate_paise)}</td>
+                        <td className="px-3 py-2 text-base text-right whitespace-nowrap font-semibold">{rs(it.amount_paise)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {hsnEditing && (
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={hsnBusy}
+                  onClick={() => {
+                    setHsnEditing(false);
+                    setError(null);
+                  }}
+                  className="h-9 px-3.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700"
+                >
+                  {t('cancel')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="save-hsn-btn"
+                  disabled={hsnBusy}
+                  onClick={() =>
+                    act(async () => {
+                      for (const code of hsnDrafts) {
+                        const v = validateHsnSacCode(code);
+                        if (!v.valid) throw new Error(v.error);
+                      }
+                      setHsnBusy(true);
+                      try {
+                        await api.updateSaleBillHsn(bill.id, hsnDrafts);
+                        setHsnEditing(false);
+                        setPdfStatus('HSN/SAC updated');
+                      } finally {
+                        setHsnBusy(false);
+                      }
+                    })
+                  }
+                  className="h-9 px-4 rounded-xl bg-indigo-700 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {hsnBusy ? 'Saving…' : 'Save HSN/SAC'}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* GST breakdown and dues (§10.3) */}

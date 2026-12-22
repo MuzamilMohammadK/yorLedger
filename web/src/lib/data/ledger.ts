@@ -12,7 +12,7 @@ import {
   normalizeInvoice, normalizePhone, validateGSTIN, getStateCodeByName, validatePayment,
   validateInitialPayment, computeInitialPaymentSummary,
   validatePolishReceive, wouldVoidCauseNegative, allocatePolishPayments, TallyMovementKind,
-  StockMovementType, PolishingStatus, validateShopProfileUpdate
+  StockMovementType, PolishingStatus, validateShopProfileUpdate, validateHsnSacCode
 } from '@yorbalance/shared';
 import { auth, db } from '../firebase';
 import { cache } from './cache';
@@ -402,6 +402,73 @@ export async function updateBillReminder(shopId: string, billId: string, remind_
   if (notes !== undefined) patch.notes = notes;
   batch.update(ref(shopId, 'bills', billId), patch);
   audit(batch, shopId, 'bill', billId, 'UPDATE_REMINDER', null, patch);
+  await batch.commit();
+}
+
+/**
+ * Updates item-level HSN/SAC codes on an existing SALE bill without modifying item descriptions,
+ * quantities, rates, line totals, or tax amounts. Records actor, timestamp, and before/after audit.
+ */
+export async function updateSaleBillHsn(
+  shopId: string,
+  billId: string,
+  nextHsnCodes: Array<string | null | undefined>
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new AppError('Authentication required', 'UNAUTHENTICATED', undefined, 401);
+
+  const billRef = ref(shopId, 'bills', billId);
+  const snap = await getDoc(billRef);
+  if (!snap.exists()) throw new AppError('Bill not found', 'NOT_FOUND', undefined, 404);
+  const data = snap.data()!;
+  if (data.deleted_at) throw new AppError('Deleted bills cannot be edited.', 'BILL_LOCKED', undefined, 409);
+  if (data.kind !== 'SALE') {
+    throw new AppError('HSN/SAC editing is only supported on sales invoices.', 'VALIDATION_ERROR', undefined, 400);
+  }
+  const items = Array.isArray(data.items) ? data.items : [];
+  if (nextHsnCodes.length !== items.length) {
+    throw new AppError('Item count mismatch while updating HSN/SAC.', 'VALIDATION_ERROR', undefined, 400);
+  }
+
+  const beforeHsn: Array<string | null> = [];
+  const afterHsn: Array<string | null> = [];
+  const changes: Array<{ index: number; item_name: string; from: string | null; to: string | null }> = [];
+
+  const updatedItems = items.map((it: any, idx: number) => {
+    const res = validateHsnSacCode(nextHsnCodes[idx]);
+    if (!res.valid) {
+      throw new AppError(res.error || 'Invalid HSN/SAC code.', 'VALIDATION_ERROR', undefined, 400);
+    }
+    const prev = typeof it.hsn_code === 'string' && it.hsn_code.trim() ? it.hsn_code.trim() : null;
+    beforeHsn.push(prev);
+    afterHsn.push(res.normalized);
+    if (prev !== res.normalized) {
+      changes.push({
+        index: idx,
+        item_name: String(it.name ?? ''),
+        from: prev,
+        to: res.normalized
+      });
+    }
+    return {
+      ...it,
+      hsn_code: res.normalized
+    };
+  });
+
+  if (changes.length === 0) return;
+
+  const batch = writeBatch(db);
+  batch.update(billRef, {
+    items: updatedItems,
+    last_hsn_edit: {
+      edited_by: uid,
+      edited_at: new Date().toISOString(),
+      changes
+    },
+    updated_at: serverTimestamp()
+  });
+  audit(batch, shopId, 'bill', billId, 'UPDATE_HSN_SAC', { hsn_codes: beforeHsn }, { hsn_codes: afterHsn, changes });
   await batch.commit();
 }
 

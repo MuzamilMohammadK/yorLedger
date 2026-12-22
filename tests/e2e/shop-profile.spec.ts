@@ -66,6 +66,7 @@ test.describe('Shop Profile Page', () => {
     await expect(page.getByTestId('profile-stats-grid')).not.toContainText('Purchase Bills');
     await expect(page.getByTestId('profile-customer-ratings-card')).toContainText('No ratings yet');
     await expect(page.getByTestId('profile-registration-section')).toBeVisible();
+    await expect(page.getByTestId('profile-stock-availability')).toBeVisible();
     await expect(page.getByTestId('profile-visibility-section')).toContainText('Private Profile');
 
     // Settings gear navigates to full Settings with sidebar + Back to Profile

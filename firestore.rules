@@ -367,23 +367,26 @@ service cloud.firestore {
               (!exists(/databases/$(database)/documents/shops/$(shopId)/saleInvoices/$(string(request.resource.data.invoice_no)))
                && getAfter(/databases/$(database)/documents/shops/$(shopId)/saleInvoices/$(string(request.resource.data.invoice_no))).data.bill_id == billId));
 
-        // The tax snapshot and items are immutable. Totals may only move through a
-        // payment or return created in the same write (referenced by last_op).
+        // The tax snapshot is immutable. Items are immutable except for narrow HSN/SAC
+        // corrections on active SALE invoices. Totals may only move through a payment
+        // or return created in the same write (referenced by last_op).
         allow update: if approvedOwner(shopId)
-          && unchanged(['kind', 'party_id', 'invoice_no', 'bill_date', 'gst_bp', 'tax_mode', 'items',
+          && unchanged(['kind', 'party_id', 'invoice_no', 'bill_date', 'gst_bp', 'tax_mode',
                         'subtotal', 'cgst', 'sgst', 'igst', 'grand_total', 'created_at'])
           && request.resource.data.amount_due == request.resource.data.grand_total
                - request.resource.data.paid_total - request.resource.data.returned_total
           && request.resource.data.status == (request.resource.data.amount_due <= 0 ? 'SETTLED' : 'PENDING')
           && (
             // payment
-            (onlyChanges(['paid_total', 'amount_due', 'status', 'last_op', 'updated_at'])
+            (unchanged(['items'])
+              && onlyChanges(['paid_total', 'amount_due', 'status', 'last_op', 'updated_at'])
               && request.resource.data.amount_due >= 0
               && getAfter(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op)).data.bill_id == billId
               && request.resource.data.paid_total == resource.data.paid_total
                    + getAfter(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op)).data.amount)
             // payment reversal (soft-delete an individual active payment in the same transaction)
-            || (onlyChanges(['paid_total', 'amount_due', 'status', 'last_op', 'updated_at'])
+            || (unchanged(['items'])
+              && onlyChanges(['paid_total', 'amount_due', 'status', 'last_op', 'updated_at'])
               && request.resource.data.last_op is string
               && exists(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op))
               && get(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op)).data.bill_id == billId
@@ -393,15 +396,27 @@ service cloud.firestore {
               && request.resource.data.paid_total == resource.data.paid_total
                    - get(/databases/$(database)/documents/shops/$(shopId)/payments/$(request.resource.data.last_op)).data.amount)
             // return (amount_due may go below zero = party credit; never auto-refunded)
-            || (onlyChanges(['returned_total', 'returned_qty', 'amount_due', 'status', 'last_op', 'updated_at'])
+            || (unchanged(['items'])
+              && onlyChanges(['returned_total', 'returned_qty', 'amount_due', 'status', 'last_op', 'updated_at'])
               && getAfter(/databases/$(database)/documents/shops/$(shopId)/returns/$(request.resource.data.last_op)).data.bill_id == billId
               && request.resource.data.returned_total == resource.data.returned_total
                    + getAfter(/databases/$(database)/documents/shops/$(shopId)/returns/$(request.resource.data.last_op)).data.total_reduction)
             // reminder date / notes
-            || onlyChanges(['remind_on', 'remind_lead_days', 'notes', 'updated_at'])
+            || (unchanged(['items'])
+              && onlyChanges(['remind_on', 'remind_lead_days', 'notes', 'updated_at']))
             // soft delete only when no money has moved
-            || (onlyChanges(['deleted_at', 'updated_at'])
+            || (unchanged(['items'])
+              && onlyChanges(['deleted_at', 'updated_at'])
               && resource.data.paid_total == 0 && resource.data.returned_total == 0)
+            // HSN/SAC correction on active SALE invoices (items length preserved, totals/tax immutable)
+            || (resource.data.kind == 'SALE'
+              && resource.data.get('deleted_at', null) == null
+              && onlyChanges(['items', 'last_hsn_edit', 'updated_at'])
+              && request.resource.data.items is list
+              && request.resource.data.items.size() == resource.data.items.size()
+              && request.resource.data.last_hsn_edit is map
+              && request.resource.data.last_hsn_edit.edited_by == request.auth.uid
+              && request.resource.data.last_hsn_edit.edited_at is string)
           );
         allow delete: if false;
       }

@@ -748,6 +748,23 @@ export interface BankDetailsBoxLayout {
   lineHeight: number;
 }
 
+export function validateHsnSacCode(raw: string | null | undefined): {
+  valid: boolean;
+  normalized: string | null;
+  error?: string;
+} {
+  const clean = String(raw ?? '').trim();
+  if (!clean) return { valid: true, normalized: null };
+  if (!/^\d{4,8}$/.test(clean)) {
+    return {
+      valid: false,
+      normalized: null,
+      error: 'HSN/SAC code must be 4 to 8 digits (e.g. 5007 or 998821).'
+    };
+  }
+  return { valid: true, normalized: clean };
+}
+
 export function getBankDetailsBoxGeometry(leftEdge = 14): BankDetailsBoxLayout {
   const boxX = leftEdge;
   const boxW = 92;

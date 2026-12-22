@@ -73,7 +73,11 @@ export const PartiesPage: React.FC = () => {
   }, [parties, filter, q, day]);
 
   const viewing = parties.find(p => p.id === viewingId) ?? null;
-  const openParty = (p: Party) => { setConfirmDel(false); setDelError(null); setParams({ party: p.id }, { replace: true }); };
+  const openParty = (p: Party) => {
+    setConfirmDel(false);
+    setDelError(null);
+    navigate(`/parties/${p.id}`);
+  };
   // After saving a new party the form calls onSuccess (opens the party) and then onClose.
   // Both run in the same tick, so onClose must not overwrite the party that was just opened.
   const justOpened = useRef(false);

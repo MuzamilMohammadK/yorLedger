@@ -11,8 +11,8 @@ export const isAndroidApp = Capacitor.isNativePlatform();
 export const isDesktopApp = !!window.yorledgerDesktop?.isDesktop;
 export const isWebsite = !isAndroidApp && !isDesktopApp;
 
-/** Google blocks its sign-in popup inside embedded web views, so offer it on the website only. */
-export const canUseGoogleSignIn = isWebsite;
+/** Website uses Firebase popup/redirect; Android APK uses native GoogleAuthPlugin. */
+export const canUseGoogleSignIn = isWebsite || isAndroidApp;
 
 /** True when running in a mobile web browser or standalone PWA where popups are often blocked. */
 export function isMobileWebOrPwa(): boolean {

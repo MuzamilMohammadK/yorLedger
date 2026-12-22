@@ -224,6 +224,10 @@ export const api = {
     const s = await shopReady();
     await ledger.updateBillReminder(s.id, billId, remindOn, leadDays, notes);
   },
+  updateSaleBillHsn: async (billId: string, nextHsnCodes: Array<string | null | undefined>) => {
+    const s = await shopReady();
+    await ledger.updateSaleBillHsn(s.id, billId, nextHsnCodes);
+  },
   deleteBill: async (billId: string) => {
     const s = await shopReady();
     await ledger.deleteBill(s.id, billId, s);

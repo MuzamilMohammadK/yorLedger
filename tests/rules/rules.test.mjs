@@ -898,3 +898,42 @@ test('shop owner can update permitted Shop Profile fields; protected fields and 
   await assertFails(dbB.doc('shops/sA').get());
   await assertFails(dbB.doc('shops/sA').update({ display_name: 'Hijacked' }));
 });
+
+test('owner can update HSN/SAC on active SALE bill with audit metadata without altering totals; PURCHASE and totals tampering rejected', async () => {
+  const dbA = as(A);
+  const dbB = as(B);
+
+  const bSale = dbA.batch();
+  bSale.set(dbA.doc('shops/sA/bills/hsnSale1'), bill('SALE', 501));
+  bSale.set(dbA.doc('shops/sA/saleInvoices/501'), { bill_id: 'hsnSale1', invoice_no: 501, created_at: now });
+  await assertSucceeds(bSale.commit());
+
+  await assertSucceeds(dbA.doc('shops/sA/bills/hsnPur1').set(bill('PURCHASE', 502, { party_type: 'SUPPLIER' })));
+
+  // Valid HSN/SAC update on SALE bill
+  await assertSucceeds(dbA.doc('shops/sA/bills/hsnSale1').update({
+    items: [{ name: 'Saree', qty: 2, rate: 100000, line_total: 200000, hsn_code: '5007' }],
+    last_hsn_edit: { edited_by: A, edited_at: now, changes: [{ index: 0, from: null, to: '5007' }] },
+    updated_at: now
+  }));
+
+  // Cannot alter totals or tax alongside HSN edit
+  await assertFails(dbA.doc('shops/sA/bills/hsnSale1').update({
+    items: [{ name: 'Saree', qty: 2, rate: 100000, line_total: 200000, hsn_code: '5407' }],
+    grand_total: 1000,
+    last_hsn_edit: { edited_by: A, edited_at: now },
+    updated_at: now
+  }));
+
+  // Cannot edit items on PURCHASE bill or another shop's SALE bill
+  await assertFails(dbA.doc('shops/sA/bills/hsnPur1').update({
+    items: [{ name: 'Saree', qty: 2, rate: 100000, line_total: 200000, hsn_code: '5007' }],
+    last_hsn_edit: { edited_by: A, edited_at: now },
+    updated_at: now
+  }));
+  await assertFails(dbB.doc('shops/sA/bills/hsnSale1').update({
+    items: [{ name: 'Saree', qty: 2, rate: 100000, line_total: 200000, hsn_code: '5007' }],
+    last_hsn_edit: { edited_by: B, edited_at: now },
+    updated_at: now
+  }));
+});

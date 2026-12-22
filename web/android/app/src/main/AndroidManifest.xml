@@ -44,4 +44,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Biometric App Lock authentication (Android 9+). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- In-app APK update installer (user-confirmed via Android package installer). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>

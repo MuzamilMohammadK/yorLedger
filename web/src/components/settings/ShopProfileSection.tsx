@@ -10,6 +10,7 @@ import {
   Lock,
   Mail,
   MapPin,
+  Package,
   Phone,
   Settings,
   ShieldCheck,
@@ -24,13 +25,17 @@ import {
   MAX_GALLERY_ITEMS,
   Shop,
   ShopGalleryItem,
+  StockItemSummary,
   UpdateShopProfilePayload,
+  finishedStockStatus,
   getStateByCode,
   validateShopProfileUpdate
 } from '@yorbalance/shared';
 import { api } from '../../lib/api';
 import { ShopProfileStats } from '../../lib/data/ledger';
 import { uploadShopProfileImage } from '../../lib/image';
+import { useLive } from '../../lib/useLiveData';
+import { useFeature } from '../ui/FeatureGate';
 import { useI18n } from '../../i18n';
 
 interface ShopProfileSectionProps {
@@ -95,6 +100,7 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
   onOpenSettings
 }) => {
   const { fmtDate } = useI18n();
+  const stockEnabled = useFeature('stock_management');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ProfileDraft>(() => draftFromShop(shop, fallbackLogoUrl));
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -104,6 +110,12 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
   const [stats, setStats] = useState<ShopProfileStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  const { data: liveStock, error: stockError } = useLive<StockItemSummary[]>(
+    () => (stockEnabled ? api.getStockTally() : Promise.resolve([])),
+    [shop.id, stockEnabled]
+  );
+  const stockLoading = liveStock === null && !stockError;
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
@@ -139,6 +151,27 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
     const base = draftFromShop(shop, fallbackLogoUrl);
     return JSON.stringify(draft) !== JSON.stringify(base);
   }, [editing, draft, shop, fallbackLogoUrl]);
+
+  const stockSummary = useMemo(() => {
+    const items = liveStock ?? [];
+    let totalQty = 0;
+    let lowCount = 0;
+    let outCount = 0;
+    for (const it of items) {
+      const bal = it.closing_balance;
+      if (bal > 0) totalQty += bal;
+      const st = finishedStockStatus(bal, it.low_stock_threshold ?? 5);
+      if (st === 'LOW') lowCount += 1;
+      else if (st === 'OUT' || st === 'NEGATIVE') outCount += 1;
+    }
+    return {
+      items,
+      totalQty,
+      distinctTypes: items.length,
+      lowCount,
+      outCount
+    };
+  }, [liveStock]);
 
   const stateName = getStateByCode(shop.state_code)?.name || shop.state || '—';
   const displayName = shop.display_name?.trim() || shop.name;
@@ -261,7 +294,6 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
 
   return (
     <div className="space-y-5" data-testid="shop-profile-page">
-      {/* Hidden file inputs */}
       <input
         ref={logoInputRef}
         type="file"
@@ -313,9 +345,8 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
         </div>
       )}
 
-      {/* 1. Instagram-inspired Profile Header */}
+      {/* Section 1 — Profile Header */}
       <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
-        {/* Cover Banner */}
         <div className="relative h-32 sm:h-40 bg-gradient-to-r from-indigo-700 via-indigo-600 to-slate-800">
           {effectiveCover && (
             <img src={effectiveCover} alt="Shop cover" className="w-full h-full object-cover" />
@@ -345,8 +376,7 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
         </div>
 
         <div className="px-4 sm:px-6 pb-5">
-          {/* Circular Avatar + Primary Actions */}
-          <div className="flex flex-wrap items-end justify-between gap-3 -mt-10 sm:-mt-12 mb-4">
+          <div className="flex flex-wrap items-end justify-between gap-3 -mt-10 sm:-mt-12 mb-3">
             <div className="relative">
               <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full ring-4 ring-white bg-indigo-50 border border-slate-200 overflow-hidden flex items-center justify-center shadow-md">
                 {effectiveLogo ? (
@@ -432,8 +462,7 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
             </div>
           </div>
 
-          {/* Identity Meta */}
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-xl font-extrabold text-slate-900" data-testid="profile-display-name">
                 {displayName}
@@ -448,83 +477,33 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
                 </span>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-              {shop.business_username && <span className="font-mono text-indigo-700">@{shop.business_username}</span>}
-              {shop.display_name && shop.display_name !== shop.name && (
-                <span>Registered: {shop.name}</span>
-              )}
-              {(shop.city || stateName) && (
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5" />
-                  {[shop.city, stateName].filter(Boolean).join(', ')}
-                </span>
-              )}
-            </div>
-            {shop.description && (
-              <p className="text-sm text-slate-700 pt-1 leading-relaxed">{shop.description}</p>
-            )}
-          </div>
-
-          {/* 2. Lifetime Business Overview */}
-          <div className="mt-5 pt-4 border-t border-slate-100">
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Business Overview (Lifetime)
-              </span>
-              <span className="text-[11px] text-slate-500">
-                Member since {fmtDate(shop.created_at.slice(0, 10))}
-              </span>
-            </div>
-            {statsLoading ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {[0, 1, 2, 3].map(i => (
-                  <div key={i} className="h-16 rounded-xl bg-slate-100 animate-pulse" />
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5" data-testid="profile-stats-grid">
-                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
-                  <p className="text-lg font-extrabold text-slate-900 tabular-nums">{stats?.salesCount ?? '—'}</p>
-                  <p className="text-[11px] font-medium text-slate-500">Sales Invoices</p>
-                </div>
-                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3" data-testid="profile-customer-ratings-card">
-                  <div className="flex items-center gap-1 text-slate-300 mb-0.5" aria-hidden="true">
-                    {[0, 1, 2, 3, 4].map(i => (
-                      <Star key={i} className="w-3.5 h-3.5" />
-                    ))}
-                  </div>
-                  <p className="text-sm font-bold text-slate-700">No ratings yet</p>
-                  <p className="text-[11px] font-medium text-slate-500">Customer Ratings</p>
-                </div>
-                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
-                  <p className="text-lg font-extrabold text-slate-900 tabular-nums">{stats?.customersCount ?? '—'}</p>
-                  <p className="text-[11px] font-medium text-slate-500">Customers</p>
-                </div>
-                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
-                  <p className="text-lg font-extrabold text-slate-900 tabular-nums">{stats?.suppliersCount ?? '—'}</p>
-                  <p className="text-[11px] font-medium text-slate-500">Suppliers</p>
-                </div>
-              </div>
+            {(shop.city || stateName) && (
+              <p className="text-xs text-slate-500 inline-flex items-center gap-1">
+                <MapPin className="w-3.5 h-3.5" />
+                {[shop.city, stateName].filter(Boolean).join(', ')}
+              </p>
             )}
           </div>
         </div>
       </div>
 
-      {/* 3. Business Information */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+      {/* Section 2 — Business Information */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4" data-testid="profile-business-info-section">
         <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
           <Building2 className="w-4 h-4 text-indigo-700" />
           <h4 className="text-sm font-bold text-slate-900">Business Information</h4>
         </div>
 
         {!editing ? (
-          <div className="grid sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 text-sm">
             <div><p className="text-xs text-slate-500">Registered Shop Name</p><p className="font-semibold text-slate-900">{shop.name}</p></div>
             <div><p className="text-xs text-slate-500">Display Name</p><p className="font-semibold text-slate-900">{shop.display_name || shop.name}</p></div>
             <div><p className="text-xs text-slate-500">Owner Name</p><p className="font-semibold text-slate-900">{shop.owner_name}</p></div>
             <div><p className="text-xs text-slate-500">Business Category</p><p className="font-semibold text-slate-900">{shop.business_category || 'Not set'}</p></div>
             <div><p className="text-xs text-slate-500">Business Type</p><p className="font-semibold text-slate-900">{shop.business_type || 'Not set'}</p></div>
-            <div><p className="text-xs text-slate-500">Year Established / Locations</p><p className="font-semibold text-slate-900">{shop.established_year || '—'} · {shop.locations_count ?? 1} location(s)</p></div>
+            {shop.established_year && (
+              <div><p className="text-xs text-slate-500">Year Established</p><p className="font-semibold text-slate-900">{shop.established_year}</p></div>
+            )}
           </div>
         ) : (
           <div className="space-y-3">
@@ -542,20 +521,6 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
                 {errors.display_name && <span className="text-xs text-rose-600 font-medium">{errors.display_name}</span>}
               </label>
               <label className={lblCls}>
-                Business Username
-                <input
-                  data-testid="profile-username-input"
-                  value={draft.business_username}
-                  maxLength={30}
-                  placeholder="e.g. krishna_silks"
-                  onChange={e => setDraft({ ...draft, business_username: e.target.value.toLowerCase().replace(/^@/, '') })}
-                  className={`${fieldCls} mt-1 font-mono`}
-                />
-                {errors.business_username && <span className="text-xs text-rose-600 font-medium">{errors.business_username}</span>}
-              </label>
-            </div>
-            <div className="grid sm:grid-cols-2 gap-3">
-              <label className={lblCls}>
                 Owner Name
                 <input
                   data-testid="profile-owner-input"
@@ -566,6 +531,8 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
                 />
                 {errors.owner_name && <span className="text-xs text-rose-600 font-medium">{errors.owner_name}</span>}
               </label>
+            </div>
+            <div className="grid sm:grid-cols-3 gap-3">
               <label className={lblCls}>
                 Business Category
                 <select
@@ -578,8 +545,6 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
                   {BUSINESS_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
                 </select>
               </label>
-            </div>
-            <div className="grid sm:grid-cols-3 gap-3">
               <label className={lblCls}>
                 Business Type
                 <select
@@ -592,7 +557,7 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
                 </select>
               </label>
               <label className={lblCls}>
-                Established Year
+                Year Established
                 <input
                   inputMode="numeric"
                   maxLength={4}
@@ -603,37 +568,13 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
                 />
                 {errors.established_year && <span className="text-xs text-rose-600 font-medium">{errors.established_year}</span>}
               </label>
-              <label className={lblCls}>
-                Locations
-                <input
-                  inputMode="numeric"
-                  maxLength={3}
-                  value={draft.locations_count}
-                  onChange={e => setDraft({ ...draft, locations_count: e.target.value.replace(/\D/g, '').slice(0, 3) })}
-                  className={`${fieldCls} mt-1`}
-                />
-                {errors.locations_count && <span className="text-xs text-rose-600 font-medium">{errors.locations_count}</span>}
-              </label>
             </div>
-            <label className={lblCls}>
-              Business Description
-              <textarea
-                rows={3}
-                maxLength={500}
-                data-testid="profile-description-input"
-                placeholder="Tell customers and suppliers about your business, specialties, and products..."
-                value={draft.description}
-                onChange={e => setDraft({ ...draft, description: e.target.value })}
-                className={`${fieldCls} mt-1 h-auto py-2`}
-              />
-              {errors.description && <span className="text-xs text-rose-600 font-medium">{errors.description}</span>}
-            </label>
           </div>
         )}
       </div>
 
-      {/* 4. Contact Information */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+      {/* Section 3 — Contact Information */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4" data-testid="profile-contact-info-section">
         <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
           <Phone className="w-4 h-4 text-indigo-700" />
           <h4 className="text-sm font-bold text-slate-900">Contact Information</h4>
@@ -642,13 +583,17 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
         {!editing ? (
           <div className="grid sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
             <div className="flex items-start gap-2"><Phone className="w-4 h-4 text-slate-400 mt-0.5" /><div><p className="text-xs text-slate-500">Business Phone</p><p className="font-semibold text-slate-900">{shop.phone}</p></div></div>
-            <div className="flex items-start gap-2"><Phone className="w-4 h-4 text-slate-400 mt-0.5" /><div><p className="text-xs text-slate-500">Alternate Phone</p><p className="font-semibold text-slate-900">{shop.alternate_phone || 'Not set'}</p></div></div>
             <div className="flex items-start gap-2"><Mail className="w-4 h-4 text-slate-400 mt-0.5" /><div><p className="text-xs text-slate-500">Business Email</p><p className="font-semibold text-slate-900 break-all">{shop.email}</p></div></div>
-            <div className="flex items-start gap-2"><Globe className="w-4 h-4 text-slate-400 mt-0.5" /><div><p className="text-xs text-slate-500">Website</p><p className="font-semibold text-slate-900 break-all">{shop.website || 'Not set'}</p></div></div>
+            {shop.alternate_phone && (
+              <div className="flex items-start gap-2"><Phone className="w-4 h-4 text-slate-400 mt-0.5" /><div><p className="text-xs text-slate-500">Alternate Phone</p><p className="font-semibold text-slate-900">{shop.alternate_phone}</p></div></div>
+            )}
+            {shop.website && (
+              <div className="flex items-start gap-2"><Globe className="w-4 h-4 text-slate-400 mt-0.5" /><div><p className="text-xs text-slate-500">Website</p><p className="font-semibold text-slate-900 break-all">{shop.website}</p></div></div>
+            )}
             <div className="sm:col-span-2 flex items-start gap-2">
               <MapPin className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
               <div>
-                <p className="text-xs text-slate-500">Address</p>
+                <p className="text-xs text-slate-500">Complete Business Address</p>
                 <p className="font-semibold text-slate-900">
                   {[shop.address, shop.city, stateName, shop.pin_code, shop.country || 'India'].filter(Boolean).join(', ')}
                 </p>
@@ -752,27 +697,153 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
         )}
       </div>
 
-      {/* 5. Business Registration Details (Admin-verified, read-only) */}
+      {/* Section 4 — Business Registration */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3" data-testid="profile-registration-section">
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-indigo-700" />
-            <h4 className="text-sm font-bold text-slate-900">Business Registration Details</h4>
+            <h4 className="text-sm font-bold text-slate-900">Business Registration</h4>
           </div>
           <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${statusBadge}`}>{shop.status}</span>
         </div>
-        <div className="grid sm:grid-cols-2 gap-x-6 gap-y-2.5 text-sm">
+        <div className="grid sm:grid-cols-3 gap-x-6 gap-y-2.5 text-sm">
           <div><p className="text-xs text-slate-500">GSTIN</p><p className="font-mono font-bold text-slate-900">{shop.gstin}</p></div>
-          <div><p className="text-xs text-slate-500">Registered Business Name</p><p className="font-semibold text-slate-900">{shop.name}</p></div>
-          <div><p className="text-xs text-slate-500">State &amp; GST State Code</p><p className="font-semibold text-slate-900">{stateName} ({shop.state_code})</p></div>
-          <div><p className="text-xs text-slate-500">Verification Date</p><p className="font-semibold text-slate-900">{shop.verified_at ? fmtDate(shop.verified_at.slice(0, 10)) : 'Pending Admin Verification'}</p></div>
+          <div><p className="text-xs text-slate-500">State &amp; Code</p><p className="font-semibold text-slate-900">{stateName} ({shop.state_code})</p></div>
+          <div><p className="text-xs text-slate-500">Verified On</p><p className="font-semibold text-slate-900">{shop.verified_at ? fmtDate(shop.verified_at.slice(0, 10)) : 'Pending Admin Verification'}</p></div>
         </div>
-        <p className="text-xs text-slate-500">
-          Protected registration details (GSTIN, registered name, and GST state code) are verified by YorLedger Admin and cannot be modified directly.
-        </p>
       </div>
 
-      {/* 6. Business Gallery */}
+      {/* Section 5 — Business Overview */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3" data-testid="profile-overview-section">
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <h4 className="text-sm font-bold text-slate-900">Business Overview (Lifetime)</h4>
+          <span className="text-xs text-slate-500">Member since {fmtDate(shop.created_at.slice(0, 10))}</span>
+        </div>
+        {statsLoading ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {[0, 1, 2, 3].map(i => (
+              <div key={i} className="h-16 rounded-xl bg-slate-100 animate-pulse" />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5" data-testid="profile-stats-grid">
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+              <p className="text-lg font-extrabold text-slate-900 tabular-nums">{stats?.salesCount ?? '—'}</p>
+              <p className="text-[11px] font-medium text-slate-500">Sales Invoices</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3" data-testid="profile-customer-ratings-card">
+              <div className="flex items-center gap-1 text-slate-300 mb-0.5" aria-hidden="true">
+                {[0, 1, 2, 3, 4].map(i => (
+                  <Star key={i} className="w-3.5 h-3.5" />
+                ))}
+              </div>
+              <p className="text-sm font-bold text-slate-700">No ratings yet</p>
+              <p className="text-[11px] font-medium text-slate-500">Customer Ratings</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+              <p className="text-lg font-extrabold text-slate-900 tabular-nums">{stats?.customersCount ?? '—'}</p>
+              <p className="text-[11px] font-medium text-slate-500">Customers</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+              <p className="text-lg font-extrabold text-slate-900 tabular-nums">{stats?.suppliersCount ?? '—'}</p>
+              <p className="text-[11px] font-medium text-slate-500">Suppliers</p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Section 6 — Current Stock Availability (Live from Stock & Production, read-only) */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4" data-testid="profile-stock-availability">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <div className="flex items-center gap-2">
+            <Package className="w-4 h-4 text-indigo-700" />
+            <h4 className="text-sm font-bold text-slate-900">Current Stock Availability</h4>
+          </div>
+          <span className="text-[11px] font-semibold text-slate-500">
+            Live Inventory · Read-only
+          </span>
+        </div>
+
+        {!stockEnabled ? (
+          <p className="text-xs text-slate-500">
+            Stock Management is not enabled on this shop&apos;s plan.
+          </p>
+        ) : stockLoading && stockSummary.items.length === 0 ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {[0, 1, 2, 3].map(i => (
+              <div key={i} className="h-14 rounded-xl bg-slate-100 animate-pulse" />
+            ))}
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="rounded-xl bg-indigo-50/70 border border-indigo-100 p-3">
+                <p className="text-lg font-extrabold text-indigo-900 tabular-nums" data-testid="stock-total-qty">{stockSummary.totalQty}</p>
+                <p className="text-[11px] font-medium text-indigo-700">Available Pieces</p>
+              </div>
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                <p className="text-lg font-extrabold text-slate-900 tabular-nums">{stockSummary.distinctTypes}</p>
+                <p className="text-[11px] font-medium text-slate-500">Saree Types</p>
+              </div>
+              <div className="rounded-xl bg-amber-50/70 border border-amber-200/80 p-3">
+                <p className="text-lg font-extrabold text-amber-900 tabular-nums">{stockSummary.lowCount}</p>
+                <p className="text-[11px] font-medium text-amber-800">Low Stock</p>
+              </div>
+              <div className="rounded-xl bg-rose-50/70 border border-rose-200/80 p-3">
+                <p className="text-lg font-extrabold text-rose-900 tabular-nums">{stockSummary.outCount}</p>
+                <p className="text-[11px] font-medium text-rose-800">Out of Stock</p>
+              </div>
+            </div>
+
+            {stockSummary.items.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                No finished saree stock entries recorded yet. Add stock in Stock &amp; Production.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">Saree Type</th>
+                      <th className="px-3 py-2 text-right">Available Qty</th>
+                      <th className="px-3 py-2">Unit</th>
+                      <th className="px-3 py-2 text-right">Threshold</th>
+                      <th className="px-3 py-2">Stock Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-slate-800">
+                    {stockSummary.items.map(it => {
+                      const st = finishedStockStatus(it.closing_balance, it.low_stock_threshold ?? 5);
+                      const statusLabel = st === 'OK' ? 'In stock' : st === 'LOW' ? 'Low stock' : 'Out of stock';
+                      const statusClass =
+                        st === 'OK'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : st === 'LOW'
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-rose-100 text-rose-800';
+                      return (
+                        <tr key={it.item_name}>
+                          <td className="px-3 py-2 font-semibold text-slate-900">{it.item_name}</td>
+                          <td className="px-3 py-2 text-right font-bold tabular-nums">{it.closing_balance}</td>
+                          <td className="px-3 py-2 text-slate-500">Pieces</td>
+                          <td className="px-3 py-2 text-right text-slate-500 tabular-nums">{it.low_stock_threshold ?? 5}</td>
+                          <td className="px-3 py-2">
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${statusClass}`}>
+                              {statusLabel}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Section 7 — Business Gallery */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4" data-testid="profile-gallery-section">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <div>
@@ -831,19 +902,75 @@ export const ShopProfileSection: React.FC<ShopProfileSectionProps> = ({
         )}
       </div>
 
-      {/* 7. Profile Visibility & Privacy */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3" data-testid="profile-visibility-section">
+      {/* Section 8 — Additional Profile Information & Visibility */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4" data-testid="profile-visibility-section">
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Lock className="w-4 h-4 text-indigo-700" />
-            <h4 className="text-sm font-bold text-slate-900">Profile Visibility &amp; Privacy</h4>
+            <h4 className="text-sm font-bold text-slate-900">Additional Information &amp; Privacy</h4>
           </div>
           <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200">
             Private Profile
           </span>
         </div>
-        <p className="text-xs text-slate-600 leading-relaxed">
-          Your Shop Profile, gallery images, contact details, bank details, and accounting records are strictly private and accessible only to your authenticated shop account. Public business profile sharing is disabled until a dedicated public profile endpoint is enabled.
+
+        {!editing ? (
+          <div className="space-y-2 text-sm">
+            {shop.business_username && (
+              <p className="text-xs text-slate-600">Profile Handle: <span className="font-mono text-indigo-700">@{shop.business_username}</span></p>
+            )}
+            {shop.locations_count && shop.locations_count > 1 && (
+              <p className="text-xs text-slate-600">Business Locations: <strong className="text-slate-900">{shop.locations_count}</strong></p>
+            )}
+            {shop.description && (
+              <p className="text-sm text-slate-700 leading-relaxed">{shop.description}</p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid sm:grid-cols-2 gap-3">
+              <label className={lblCls}>
+                Business Username
+                <input
+                  data-testid="profile-username-input"
+                  value={draft.business_username}
+                  maxLength={30}
+                  placeholder="e.g. krishna_silks"
+                  onChange={e => setDraft({ ...draft, business_username: e.target.value.toLowerCase().replace(/^@/, '') })}
+                  className={`${fieldCls} mt-1 font-mono`}
+                />
+                {errors.business_username && <span className="text-xs text-rose-600 font-medium">{errors.business_username}</span>}
+              </label>
+              <label className={lblCls}>
+                Business Locations
+                <input
+                  inputMode="numeric"
+                  maxLength={3}
+                  value={draft.locations_count}
+                  onChange={e => setDraft({ ...draft, locations_count: e.target.value.replace(/\D/g, '').slice(0, 3) })}
+                  className={`${fieldCls} mt-1`}
+                />
+                {errors.locations_count && <span className="text-xs text-rose-600 font-medium">{errors.locations_count}</span>}
+              </label>
+            </div>
+            <label className={lblCls}>
+              Business Description
+              <textarea
+                rows={3}
+                maxLength={500}
+                data-testid="profile-description-input"
+                placeholder="Tell customers and suppliers about your business, specialties, and products..."
+                value={draft.description}
+                onChange={e => setDraft({ ...draft, description: e.target.value })}
+                className={`${fieldCls} mt-1 h-auto py-2`}
+              />
+              {errors.description && <span className="text-xs text-rose-600 font-medium">{errors.description}</span>}
+            </label>
+          </div>
+        )}
+
+        <p className="text-xs text-slate-500 leading-relaxed">
+          Your Shop Profile, gallery images, live stock quantities, contact details, bank details, and accounting records are private and accessible only to your authenticated shop account.
         </p>
       </div>
 
